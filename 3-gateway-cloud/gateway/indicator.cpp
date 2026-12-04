@@ -7,6 +7,7 @@
 static LedMode  led = LED_OFF;
 static BeepMode beep = BEEP_OFF;
 static unsigned long beepStart = 0;  // เวลาที่เริ่มโหมดเสียงปัจจุบัน
+static unsigned long chirpUntil = 0; // บี๊บสั้นทับถึงเวลานี้
 
 static void setRgb(bool r, bool g, bool b) {
   digitalWrite(PIN_LED_R, r);
@@ -30,6 +31,8 @@ void indicatorSet(LedMode l, BeepMode b) {
     beepStart = millis();  // เริ่มรูปแบบเสียงใหม่จากต้นรอบ (บี๊บแรกดังทันที)
   }
 }
+
+void indicatorChirp() { chirpUntil = millis() + 150; }
 
 // ดังช่วง onMs แรกของทุกๆ periodMs
 static bool pulse(unsigned long t, unsigned long periodMs, unsigned long onMs) {
@@ -58,5 +61,6 @@ void indicatorLoop() {
     case BEEP_FALL_FAST: on = pulse(t, 400, 200); break;
     case BEEP_FALL_SLOW: on = pulse(t, FALL_SLOW_BEEP_MS, 300); break;
   }
+  if ((long)(chirpUntil - now) > 0) on = true;
   digitalWrite(PIN_BUZZER, on ? HIGH : LOW);
 }

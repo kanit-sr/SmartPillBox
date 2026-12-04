@@ -1,4 +1,4 @@
-// indicator.h — RGB LED + buzzer ของกล่องยา (ไม่ใช้ delay ต้องเรียก indicatorLoop() ใน loop)
+// indicator.h — RGB LED + buzzer ของกล่องยา (ไม่ใช้ delay, box_task เรียก indicatorLoop() ทุกรอบ)
 #pragma once
 
 enum LedMode {
@@ -21,4 +21,6 @@ enum BeepMode {
 void indicatorBegin();
 // ตั้งโหมด LED และเสียง (เรียกทุกรอบได้ เปลี่ยนเฉพาะตอนค่าต่าง)
 void indicatorSet(LedMode led, BeepMode beep);
+// บี๊บสั้น 1 ที ทับเสียงปัจจุบัน (กดปุ่มค้างครบ 3 วิ)
+void indicatorChirp();
 void indicatorLoop();

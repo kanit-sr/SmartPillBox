@@ -10,8 +10,8 @@ XIAO ESP32-C3 + MPU6050 + MAX30102 + มอเตอร์สั่น + ปุ�
 | `battery.*` | แรงดันแบต → % |
 | `button.*` | กดสั้น/ค้าง 3 วิ/ค้าง 10 วิ/ปลุกจาก deep sleep |
 | `motor.*` | รูปแบบการสั่น |
-| `fall_detector.*` | เรียกโมเดล Edge Impulse |
-| `packets.h` | ส่ง packet ผ่าน `espnow_link` + ใส่ `node_id` ให้เมื่อ `protocol.h` มี field นี้ |
+| `fall_detector.*` | เรียกโมเดล Edge Impulse ทุก 0.5 วิ, โหวตล้ม 2 ใน 3 |
+| `packets.h` | ส่ง packet ผ่าน `espnow_link` + ใส่ `node_id` (จาก `NODE_ID` ใน config.h) + แปลง IMU เป็น int16 |
 | `sensor_node.ino` | setup/loop + state machine ของกำไล |
 
 ## การต่อสาย (XIAO ESP32-C3)

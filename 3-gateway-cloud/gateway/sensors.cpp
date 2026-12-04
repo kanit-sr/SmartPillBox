@@ -7,9 +7,6 @@
 
 static DHT dht(PIN_DHT, DHT11);
 
-static bool lidIsOpen = false;
-static unsigned long lidOpenedAt = 0;
-
 static float distCm = -1;
 static unsigned long lastSonar = 0;
 
@@ -19,7 +16,6 @@ static unsigned long badSince = 0;  // 0 = ตอนนี้ไม่เกิ�
 static bool forcedBad = false;
 
 void sensorsBegin() {
-  pinMode(PIN_REED, INPUT);
   pinMode(PIN_TRIG, OUTPUT);
   pinMode(PIN_ECHO, INPUT);
   digitalWrite(PIN_TRIG, LOW);
@@ -38,11 +34,6 @@ static float readDistanceCm() {
 
 void sensorsLoop() {
   unsigned long now = millis();
-
-  // reed: จำเวลาที่เริ่มเปิด
-  bool open = digitalRead(PIN_REED) == REED_OPEN_LEVEL;
-  if (open && !lidIsOpen) lidOpenedAt = now;
-  lidIsOpen = open;
 
   if (now - lastSonar >= SONAR_INTERVAL_MS) {
     lastSonar = now;
@@ -64,8 +55,6 @@ void sensorsLoop() {
   }
 }
 
-bool lidOpen() { return lidIsOpen; }
-bool lidOpenHeld() { return lidIsOpen && millis() - lidOpenedAt >= LID_OPEN_HOLD_MS; }
 bool personNear() { return distCm > 0 && distCm < PERSON_NEAR_CM; }
 float sonarCm() { return distCm; }
 

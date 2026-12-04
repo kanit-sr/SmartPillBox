@@ -1,51 +1,70 @@
-// netpie.h — กล่องยา ↔ NETPIE2020 (MQTT) + ส่ง LINE ตาม event
-// spec: 1-system-architect/docs/netpie-schema.md
+// netpie.h — กล่องยา ↔ NETPIE2020 (MQTT over TLS) + LINE
+// spec: 1-system-architect/docs/netpie-schema.md, state-diagram.md หัวข้อ 0
 //
-// งาน network ทั้งหมด (Wi-Fi, NTP, MQTT, LINE) รันใน FreeRTOS task แยกบน core 0
-// loop() ของกล่องจึงไม่ค้างตอนต่อเน็ต/ส่ง LINE → buzzer/LED/ESP-NOW ทำงานต่อได้ตลอด
-// ทุกฟังก์ชันข้างล่างเรียกจาก loop() ได้เลย (thread-safe) และคืนค่าทันที
+// netpie_task (priority 2): MQTT port 1884 (TLS), publish shadow / event, รับคำสั่ง, store_forward, NTP
+// LINE_task   (priority 1): ส่ง LINE ทีละข้อความจาก line_queue ส่งไม่ได้ค้างไว้ส่งใหม่
+// ฟังก์ชันข้างล่างเรียกจาก link_task / box_task ได้ (ใช้ queue / mutex) และคืนค่าทันที
 #pragma once
 #include <stdint.h>
 #include <stdbool.h>
 #include <time.h>
+#include "protocol.h"
+#include "config.h"
 
-// เริ่ม Wi-Fi + task ของ NETPIE
+// เริ่ม Wi-Fi + queue + netpie_task + LINE_task
 // เรียกใน setup() "ก่อน" linkBegin(nullptr) เพราะ ESP-NOW ต้องเปิด Wi-Fi โหมด STA ก่อน
-// และต้องเรียกก่อนฟังก์ชันอื่นในไฟล์นี้
 void netpieBegin();
 
-// Wi-Fi + MQTT ต่ออยู่ไหม (ใช้ทำ LED เหลืองตอนเน็ตหลุด)
-bool netpieOnline();
+bool netpieOnline();      // Wi-Fi + MQTT ต่ออยู่ไหม
+time_t netpieNow();       // epoch วินาทีจาก NTP, 0 = ยังไม่ได้ sync
 
-// เวลาปัจจุบันจาก NTP (epoch วินาที), 0 = ยังไม่ได้ sync
-time_t netpieNow();
+// ---------- Shadow ----------
+// ค่า box_* ล่าสุด (box_task เขียน, netpie_task อ่าน ผ่าน mutex box_snapshot)
+struct BoxSnapshot {
+  float   temp;                 // NAN = อ่านไม่ได้ (ไม่ส่ง)
+  float   hum;
+  bool    lidOpen;
+  bool    locked;
+  bool    person;
+  char    state[16];            // idle / pill_remind / pill_escalate / fall_alarm / storage_warn
+  uint8_t alarmNodes[MAX_NODES];
+  uint8_t alarmN;
+};
+// box_task เรียกทุกรอบได้: ถ้า field สำคัญเปลี่ยน (ทุกตัวยกเว้น temp / hum) จะ publish ทันที
+void netpieBoxUpdate(const BoxSnapshot& s);
+// link_task: รายชื่อ node ที่ลงทะเบียน → box_nodes
+void netpieSetNodeList(const uint8_t* ids, int n);
 
-// ---------- Shadow (@shadow/data/update) ----------
-// เรียกได้บ่อยเท่าไรก็ได้ จะส่งเฉพาะ field ที่ค่าเปลี่ยน รวมเป็น update เดียวทุก ~2 วิ
-// field ที่เปิด store ใน Device Schema (hr, spo2, batt, temp, hum) จะเข้า Feed ให้เอง
-void netpieSet(const char* key, int value);
-void netpieSet(const char* key, float value);
-void netpieSet(const char* key, bool value);
-void netpieSet(const char* key, const char* value);
-// ค่าเป็น JSON (array/object) เช่น netpieSetJson("nodes", "[1,2]")
-void netpieSetJson(const char* key, const char* json);
+// 1 packet = 1 message: link_task ส่ง field ของ node (JSON object เช่น {"node1_state":0,...})
+// netpie_task รวม field ของกล่องลงไปใน @shadow/data/update เดียวกัน
+// เน็ตหลุด = ทิ้ง (shadow ไม่เข้า store_forward ตาม spec)
+bool netpiePublishNode(const char* fieldsJson);
 
 // ---------- Event (@msg/spb/event + LINE) ----------
-// ev     = ชื่อ event ตาม netpie-schema.md เช่น "fall_confirmed"
-// dJson  = object ของ field "d" เป็น JSON string เช่น "{\"hr\":110,\"spo2\":95,\"conf\":91}"
-//          (ใส่ nullptr ถ้าไม่มี)
-// ts     = เวลาที่เกิดจริง (epoch) ใส่ 0 = ตอนนี้
-//          ถ้าเป็น event จากกำไล ให้ใส่ netpieNow() - age_ms/1000
-// node   = node_id ของกำไลที่เกี่ยวข้อง, event ของกล่องเอง (pill_*, storage_warn) ใส่ 0
-// event เข้าคิว store_forward ก่อนเสมอ เน็ตหลุดก็ไม่หาย (เก็บได้ SF_MAX อัน) แล้วส่งตามทีหลัง
-// คืน false ถ้าคิวภายในเต็มหรือ JSON ยาวเกิน
+// ev    = ชื่อ event ตาม netpie-schema.md
+// dJson = object ของ field "d" เช่น "{\"hr\":110}" (nullptr = {})
+// ts    = เวลาที่เกิดจริง (epoch) 0 = ตอนนี้
+// node  = node_id ที่เกี่ยวข้อง, event ของกล่องเองใส่ 0
+// event เข้า store_forward (MQTT) และ line_queue (ถ้าเป็น event ที่ต้องแจ้ง LINE)
 bool netpieEvent(const char* ev, const char* dJson = nullptr, time_t ts = 0, uint8_t node = 0);
 
-// ---------- คำสั่งจาก dashboard ----------
-// คืน true ครั้งเดียวต่อการกดปุ่ม "เคลียร์ alarm" บน dashboard (@msg/spb/cmd {"cmd":"clear_alarm"})
-bool netpieTakeClearAlarm();
+// ---------- คำสั่ง (cmd_queue: netpie_task → box_task) ----------
+enum NetCmdKind : uint8_t {
+  NETCMD_CLEAR_ALARM,     // @msg/spb/cmd {"cmd":"clear_alarm"} หรือ box_clear_alarm_req เปลี่ยน
+  NETCMD_SCHEDULE,        // box_schedule ใหม่
+  NETCMD_RESTORE_ALARM    // กล่องรีบูตระหว่าง alarm: box_alarm_nodes ใน shadow ไม่ว่าง
+};
+struct NetCmd {
+  NetCmdKind kind;
+  uint8_t    n;                         // จำนวนมื้อ / จำนวน node
+  char       slots[MAX_PILL_SLOTS][6];  // NETCMD_SCHEDULE
+  uint8_t    nodes[MAX_NODES];          // NETCMD_RESTORE_ALARM
+};
+bool netpieTakeCmd(NetCmd* out);
 
-// ตารางยาจาก shadow field "schedule" ("HH:MM" หลายมื้อ)
-// คืนจำนวนมื้อ (0..maxSlots), *changed = true ถ้าเปลี่ยนตั้งแต่เรียกครั้งก่อน
-// ตารางล่าสุดถูกจำไว้ใน flash (Preferences) เปิดเครื่องตอนเน็ตหลุดก็ยังมีตารางยา
-int netpieSchedule(char out[][6], int maxSlots, bool* changed);
+// ---------- กล่องรีบูต: node เดิมจาก shadow (box_nodes + node<n>_state) ----------
+// link_task เรียกเป็นระยะ คืน true ครั้งเดียวหลังได้คำตอบ @shadow/data/get ครั้งแรก
+bool netpieTakeNodeRestore(uint8_t ids[MAX_NODES], uint8_t states[MAX_NODES], int* n);
+
+// พิมพ์ stack ที่เหลือของ netpie_task / LINE_task (คำสั่ง ?)
+void netpiePrintTasks();

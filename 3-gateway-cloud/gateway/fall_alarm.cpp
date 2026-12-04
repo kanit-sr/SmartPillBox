@@ -5,84 +5,71 @@
 #include "netpie.h"
 #include "config.h"
 
-static bool active = false;
-static uint8_t alarmNode = 0;
+static uint8_t alarmNodes[MAX_NODES];  // box_alarm_nodes
+static int alarmN = 0;
 static unsigned long startMs = 0;
 static bool unansweredSent = false;
 
-// เวลาที่เกิดจริง = ตอนนี้ - age_ms (0 = ยังไม่มีเวลา NTP ให้ netpie ใส่ตอนส่งเอง)
-static time_t eventTime(uint32_t ageMs) {
-  time_t now = netpieNow();
-  return now ? now - ageMs / 1000 : 0;
+static void addNode(uint8_t node) {
+  for (int i = 0; i < alarmN; i++)
+    if (alarmNodes[i] == node) return;  // มีอยู่แล้ว ไม่เพิ่มซ้ำ
+  if (alarmN < MAX_NODES) alarmNodes[alarmN++] = node;
 }
 
-static void startAlarm(uint8_t node, const char* ev, const char* d, time_t ts) {
-  netpieEvent(ev, d, ts, node);  // → cloud + LINE
-  Serial.printf("[fall] %s node %u %s\n", ev, node, d);
-  if (active) return;            // alarm อยู่แล้ว ไม่รีเซ็ตเวลา
-  active = true;
-  alarmNode = node;
-  startMs = millis();
-  unansweredSent = false;
-  netpieSet("alarm_node", (int)node);
+static void enter(uint8_t node) {
+  if (alarmN == 0) {  // alarm อยู่แล้ว ไม่รีเซ็ตเวลา
+    startMs = millis();
+    unansweredSent = false;
+  }
+  addNode(node);
 }
 
-void fallAlarmBegin() {
-  netpieSet("alarm_node", 0);
-}
+void fallAlarmBegin() { alarmN = 0; }
 
-void fallOnPacket(uint8_t node, uint8_t type, const uint8_t* data, int len, bool isDup) {
-  if (isDup) return;  // กำไลส่งซ้ำ (seq เดิม) ไม่เริ่ม alarm ใหม่ ไม่ส่ง LINE ซ้ำ
-  char d[48];
-
-  if (type == FALL_CONFIRMED && len >= (int)sizeof(FallConfirmedPacket)) {
-    const FallConfirmedPacket* p = (const FallConfirmedPacket*)data;
-    snprintf(d, sizeof(d), "{\"hr\":%u,\"spo2\":%u,\"conf\":%u}", p->hr, p->spo2, p->conf);
-    startAlarm(node, "fall_confirmed", d, eventTime(p->age_ms));
-  } else if (type == SOS && len >= (int)sizeof(SosPacket)) {
-    const SosPacket* p = (const SosPacket*)data;
-    snprintf(d, sizeof(d), "{\"hr\":%u,\"spo2\":%u}", p->hr, p->spo2);
-    startAlarm(node, "sos", d, eventTime(p->age_ms));
-  } else if (type == FALL_CANCELLED && len >= (int)sizeof(FallCancelledPacket)) {
-    const FallCancelledPacket* p = (const FallCancelledPacket*)data;
-    snprintf(d, sizeof(d), "{\"conf\":%u}", p->conf);
-    netpieEvent("fall_cancelled", d, eventTime(p->age_ms), node);  // แค่บันทึก ไม่เปลี่ยน state
-    Serial.printf("[fall] fall_cancelled node %u\n", node);
+void fallOnAlarm(uint8_t node, uint8_t type) {
+  if (type == PKT_FALL_CONFIRMED || type == PKT_SOS) {
+    enter(node);
+    Serial.printf("[fall] alarm %s จาก node %u (alarm %d node)\n", type == PKT_SOS ? "SOS" : "ล้ม", node, alarmN);
+  } else if (type == PKT_FALL_CANCELLED) {
+    Serial.printf("[fall] node %u ยกเลิกเอง ไม่เปลี่ยน alarm\n", node);
   }
 }
 
+void fallRestore(const uint8_t* nodes, int n) {
+  for (int i = 0; i < n; i++) enter(nodes[i]);
+  Serial.printf("[fall] กลับเข้า alarm แบบเงียบหลังรีบูต (%d node)\n", alarmN);
+}
+
 void fallAlarmLoop() {
-  if (!active || unansweredSent) return;
+  if (alarmN == 0 || unansweredSent) return;
   if (millis() - startMs >= FALL_UNANSWERED_MS) {
     char d[24];
     snprintf(d, sizeof(d), "{\"after_s\":%lu}", (millis() - startMs) / 1000);
-    netpieEvent("fall_unanswered", d, 0, alarmNode);
+    netpieEvent("fall_unanswered", d, 0, alarmNodes[0]);
     unansweredSent = true;
     Serial.println("[fall] ยังไม่มีคนรับเหตุ ส่ง LINE เตือนซ้ำ");
   }
 }
 
-bool fallActive() { return active; }
-uint8_t fallNode() { return active ? alarmNode : 0; }
+bool fallActive() { return alarmN > 0; }
+
+int fallNodes(uint8_t* out, int max) {
+  int n = alarmN < max ? alarmN : max;
+  memcpy(out, alarmNodes, n);
+  return n;
+}
 
 BeepMode fallBeep() {
-  if (!active) return BEEP_OFF;
+  if (alarmN == 0) return BEEP_OFF;
   return millis() - startMs < FALL_FAST_MS ? BEEP_FALL_FAST : BEEP_FALL_SLOW;
 }
 
 void fallClear(const char* by) {
-  if (!active) return;
+  if (alarmN == 0) return;
   char d[48];
   snprintf(d, sizeof(d), "{\"by\":\"%s\",\"after_s\":%lu}", by, (millis() - startMs) / 1000);
-  netpieEvent("fall_acknowledged", d, 0, alarmNode);
+  netpieEvent("fall_acknowledged", d, 0, alarmNodes[0]);
   linkSetAckCmd(CMD_FALL_CLEARED);  // บอกกำไลใน ACK ถัดไป (ครั้งเดียว)
-  Serial.printf("[fall] เคลียร์ alarm โดย %s\n", by);
-  active = false;
-  alarmNode = 0;
-  netpieSet("alarm_node", 0);
-}
-
-void fallSimulate(uint8_t node, uint8_t type) {
-  if (type == SOS) startAlarm(node, "sos", "{\"hr\":0,\"spo2\":0}", 0);
-  else startAlarm(node, "fall_confirmed", "{\"hr\":0,\"spo2\":0,\"conf\":99}", 0);
+  Serial.printf("[fall] เคลียร์ alarm %d node โดย %s\n", alarmN, by);
+  alarmN = 0;  // box_alarm_nodes = [] → box_task publish ทันที (ไม่แตะ node<n>_state)
 }

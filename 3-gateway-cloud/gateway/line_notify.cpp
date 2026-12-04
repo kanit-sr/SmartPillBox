@@ -67,6 +67,12 @@ LineResult lineSend(const char* text, const char* retryKey) {
 }
 
 // ---------- ข้อความของแต่ละ event ----------
+bool lineWantsEvent(const char* ev) {
+  static const char* const evs[] = {"fall_confirmed", "sos", "fall_unanswered", "fall_acknowledged",
+                                    "pill_missed", "low_battery", "node_offline", "storage_warn"};
+  for (const char* e : evs) if (!strcmp(ev, e)) return true;
+  return false;
+}
 static void hhmm(time_t t, char out[6]) {
   struct tm tmv;
   localtime_r(&t, &tmv);
@@ -114,10 +120,10 @@ bool lineTextForEvent(const char* ev, time_t ts, const char* d, time_t now, uint
     snprintf(out, outLen, "🌡️ ที่เก็บยาร้อน/ชื้นเกิน %.1f°C ความชื้น %.0f%%",
              (float)(doc["temp"] | 0.0f), (float)(doc["hum"] | 0.0f));
   } else {
-    return false;  // pill_taken, fall_cancelled, node_power_off ฯลฯ ดูใน dashboard พอ
+    return false;  // pill_taken, fall_cancelled, node_power_off, emergency_unlock ดูใน dashboard พอ
   }
 
-  if (now > 0 && ts > 0 && now - ts > 120) {  // ส่งช้าจากคิว store_forward
+  if (now > 0 && ts > 0 && now - ts > 60) {  // ส่งช้ากว่า ts เกิน 1 นาที (เน็ตหลุด)
     int n = strlen(out);
     snprintf(out + n, outLen - n, " (ส่งช้า เกิดเมื่อ %s)", t);
   }

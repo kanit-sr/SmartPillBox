@@ -18,5 +18,8 @@ void pillMute();
 // เริ่มเตือนยาทันที (คำสั่งทดสอบทาง Serial)
 void pillStartNow();
 PillState pillState();
+// อยู่ใน 30 นาที (PILL_MISSED_MS) ของมื้อยาไหม แม้กินแล้ว (กลอนปลดค้างจนครบ 30 นาที, state-diagram.md 2.1)
+// ดูจากเวลาจริง (NTP) เทียบกับตาราง และจากรอบเตือนที่เริ่มด้วยคำสั่ง p
+bool pillInSlot();
 // พิมพ์สถานะออก Serial (คำสั่ง ?)
 void pillPrint();

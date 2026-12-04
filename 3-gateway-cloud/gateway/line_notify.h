@@ -19,9 +19,12 @@ enum LineResult {
 //            (ใช้ header X-Line-Retry-Key) ใส่ nullptr ถ้าไม่ต้องการ
 LineResult lineSend(const char* text, const char* retryKey = nullptr);
 
+// event นี้ต้องแจ้ง LINE ไหม (ไม่แจ้ง: pill_taken, fall_cancelled, node_power_off, emergency_unlock)
+bool lineWantsEvent(const char* ev);
+
 // สร้างข้อความภาษาไทยของ event ตามตารางใน netpie-schema.md
-// คืน false ถ้า event นี้ไม่ต้องแจ้ง LINE (pill_taken, fall_cancelled, node_power_off)
-// now = เวลาตอนส่ง ใช้ต่อท้าย "(ส่งช้า เกิดเมื่อ HH:MM)" ถ้าส่งช้ากว่า 2 นาที
+// คืน false ถ้า event นี้ไม่ต้องแจ้ง LINE (pill_taken, fall_cancelled, node_power_off, emergency_unlock)
+// now = เวลาตอนส่ง ใช้ต่อท้าย "(ส่งช้า เกิดเมื่อ HH:MM)" ถ้าส่งช้ากว่า 1 นาที
 // d   = JSON ของ field "d"
 // node = node_id ของกำไล (> 0 จะใส่ "กำไล #n" ในข้อความ)
 bool lineTextForEvent(const char* ev, time_t ts, const char* d, time_t now, uint8_t node,

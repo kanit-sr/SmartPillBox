@@ -33,7 +33,7 @@
 #define PULSE_LED_IR         0x1F   // กระแส LED IR
 
 // ---------- จังหวะการทำงาน ----------
-#define FIRST_STATUS_DELAY_MS   2000   // ส่ง STATUS แรกหลังบูตเร็วๆ ให้กล่องลงทะเบียน node
+#define FIRST_STATUS_DELAY_MS   2000   // STATUS แรกส่งทันทีตอนบูต (hr = 0) แล้ววัดชีพจรส่งรอบที่ 2 หลังจากนี้
 #define SENSOR_RETRY_MS         5000   // เซนเซอร์หาไม่เจอ → ลองใหม่ทุกกี่ ms (สายหลวม)
 #define FALL_CANCELLED_TRIES    5      // spec: retry สูงสุด 5 ครั้ง
 #define POWER_OFF_TRIES         5      // spec: retry สูงสุด 5 ครั้ง แล้ว deep sleep

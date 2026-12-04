@@ -1,6 +1,7 @@
 #include "netpie.h"
 #include <Arduino.h>
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
 #include <Preferences.h>
@@ -10,7 +11,7 @@
 
 // ---------- ค่าตั้ง ----------
 #define NETPIE_HOST        "mqtt.netpie.io"
-#define NETPIE_PORT        1883
+#define NETPIE_PORT        1884        // mqtts (MQTT over TLS) — 1883 ใช้ตอนดีบักเท่านั้น (E5)
 #define TOPIC_EVENT        "@msg/spb/event"
 #define TOPIC_CMD          "@msg/spb/cmd"
 #define TOPIC_SHADOW_UPD   "@shadow/data/update"
@@ -18,117 +19,165 @@
 #define TOPIC_SHADOW_CHG   "@shadow/data/updated"
 #define TOPIC_SHADOW_RESP  "@private/shadow/data/get/response"
 #define LOCAL_TZ           "ICT-7"     // เวลาไทย
-#define SHADOW_PUSH_MS     2000UL      // รวม field ที่เปลี่ยนแล้วส่งทุกเท่านี้
 #define RECONNECT_MS       5000UL
 #define FLUSH_BACKOFF_MS   5000UL      // ส่ง event ไม่ผ่าน รอเท่านี้ก่อนลองใหม่
-#define MAX_SLOTS          8
+#define LINE_RETRY_MS      10000UL     // LINE ส่งไม่ผ่านชั่วคราว รอเท่านี้ก่อนลองใหม่
+#define NET_QUEUE_LEN      10
+#define NODE_JSON_LEN      384         // field ของ node 1 packet (STATUS ของ node 1 ~260 ตัวอักษร)
+#define LINE_QUEUE_LEN     10
 
-// ---------- state ที่ loop() กับ task ใช้ร่วมกัน (ป้องกันด้วย mtx) ----------
-static SemaphoreHandle_t mtx;
-static QueueHandle_t evQueue;          // loop() → task (task เป็นคนเดียวที่แตะ store_forward)
-struct EvItem { char json[SF_LEN]; };
+// secrets.h รุ่นเก่าไม่มี CA → เข้ารหัสแต่ไม่ตรวจ server (setInsecure)
+#ifndef NETPIE_CA_CERT
+#define NETPIE_CA_CERT ""
+#endif
 
-static JsonDocument pending;           // field ที่รอส่ง
-static JsonDocument last;              // ค่าล่าสุดทุก field (ไว้เทียบ + ส่งใหม่ตอนต่อเน็ตได้)
-static char sched[MAX_SLOTS][6];
-static int schedN = 0;
-static bool schedChanged = false;
-static bool clearAlarm = false;
+// ---------- queue / mutex ----------
+enum NetItemKind : uint8_t { NET_SHADOW, NET_EVENT };
+struct NetItem {                       // net_queue: link_task, box_task → netpie_task
+  NetItemKind kind;
+  char json[NODE_JSON_LEN];
+};
+struct LineItem {                      // line_queue: link_task, box_task → LINE_task
+  char     ev[20];
+  char     d[96];
+  time_t   ts;                         // 0 = ยังไม่มีเวลา NTP ใช้ ms แทน
+  uint32_t ms;
+  uint32_t id;
+  uint8_t  node;
+};
+
+static QueueHandle_t netQueue, lineQueue, cmdQueue;
+static SemaphoreHandle_t snapMtx;      // box_snapshot: box_task เขียน, netpie_task อ่าน
+static SemaphoreHandle_t miscMtx;      // evId, ข้อมูล restore
+static TaskHandle_t netpieTaskH, lineTaskH;
+
+static BoxSnapshot box;                // ป้องกันด้วย snapMtx
+static uint8_t boxNodes[MAX_NODES];
+static uint8_t boxNodeN = 0;
+static bool boxDirty = true;           // field สำคัญของกล่องเปลี่ยน รอ publish
+
+static uint32_t evId = 0;              // ป้องกันด้วย miscMtx
+static bool restoreReady = false;
+static uint8_t restoreIds[MAX_NODES], restoreStates[MAX_NODES];
+static int restoreN = 0;
+
 static volatile bool online = false;
-static uint32_t evId = 0;
 
-// ---------- ฝั่ง task เท่านั้น ----------
-static WiFiClient net;
+// ---------- ฝั่ง netpie_task เท่านั้น ----------
+static WiFiClientSecure net;
 static PubSubClient mqtt(net);
+static char sched[MAX_PILL_SLOTS][6];
+static int schedN = 0;
+static bool gotFirstGet = false;
+static long clearReqSeen = -1;         // box_clear_alarm_req ล่าสุดที่เห็น (-1 = ยังไม่รู้)
+static uint32_t lastPublishMs = 0, lastBoxPublishMs = 0;
 
 static bool timeValid() { return time(nullptr) > 1700000000; }
 time_t netpieNow() { return timeValid() ? time(nullptr) : 0; }
 bool netpieOnline() { return online; }
 
-// ---------- Shadow ----------
-template <typename T>
-static void setField(const char* key, T value) {
-  xSemaphoreTake(mtx, portMAX_DELAY);
-  String k(key);
-  if (last[k].isNull() || last[k].as<T>() != value) {
-    last[k] = value;
-    pending[k] = value;
-  }
-  xSemaphoreGive(mtx);
-}
-void netpieSet(const char* key, int value)   { setField<int>(key, value); }
-void netpieSet(const char* key, float value) { setField<float>(key, roundf(value * 10) / 10); }
-void netpieSet(const char* key, bool value)  { setField<bool>(key, value); }
-void netpieSet(const char* key, const char* value) {
-  xSemaphoreTake(mtx, portMAX_DELAY);
-  String k(key), v(value);
-  if (last[k].isNull() || v != last[k].as<const char*>()) {
-    last[k] = v;
-    pending[k] = v;
-  }
-  xSemaphoreGive(mtx);
+// =====================================================================
+// API ฝั่ง link_task / box_task
+// =====================================================================
+
+void netpieBoxUpdate(const BoxSnapshot& s) {
+  xSemaphoreTake(snapMtx, portMAX_DELAY);
+  bool changed = s.lidOpen != box.lidOpen || s.locked != box.locked || s.person != box.person ||
+                 strcmp(s.state, box.state) != 0 || s.alarmN != box.alarmN ||
+                 memcmp(s.alarmNodes, box.alarmNodes, s.alarmN) != 0;
+  box = s;
+  if (changed) boxDirty = true;
+  xSemaphoreGive(snapMtx);
 }
 
-void netpieSetJson(const char* key, const char* json) {
-  JsonDocument v;
-  if (deserializeJson(v, json)) return;  // JSON เสีย ไม่ส่ง
-  xSemaphoreTake(mtx, portMAX_DELAY);
-  String k(key);
-  if (last[k].isNull() || last[k] != v.as<JsonVariantConst>()) {
-    last[k] = v;
-    pending[k] = v;
-  }
-  xSemaphoreGive(mtx);
+void netpieSetNodeList(const uint8_t* ids, int n) {
+  xSemaphoreTake(snapMtx, portMAX_DELAY);
+  boxNodeN = n > MAX_NODES ? MAX_NODES : n;
+  memcpy(boxNodes, ids, boxNodeN);
+  boxDirty = true;
+  xSemaphoreGive(snapMtx);
 }
 
-// ---------- Event ----------
+bool netpiePublishNode(const char* fieldsJson) {
+  NetItem it;
+  it.kind = NET_SHADOW;
+  if (strlen(fieldsJson) >= sizeof(it.json)) return false;
+  strcpy(it.json, fieldsJson);
+  return xQueueSend(netQueue, &it, 0) == pdTRUE;
+}
+
 bool netpieEvent(const char* ev, const char* dJson, time_t ts, uint8_t node) {
-  EvItem it;
+  if (!dJson) dJson = "{}";
   if (ts == 0) ts = netpieNow();
+  xSemaphoreTake(miscMtx, portMAX_DELAY);
+  uint32_t id = ++evId;
+  xSemaphoreGive(miscMtx);
+  uint32_t ms = millis();
+
+  NetItem it;
+  it.kind = NET_EVENT;
   int n;
   if (ts > 0) {
-    n = snprintf(it.json, SF_LEN, "{\"ev\":\"%s\",\"ts\":%ld,\"id\":%lu,\"node\":%u,\"d\":%s}",
-                 ev, (long)ts, (unsigned long)++evId, node, dJson ? dJson : "{}");
+    n = snprintf(it.json, SF_LEN, "{\"ev\":\"%s\",\"ts\":%ld,\"id\":%lu,\"node\":%u,\"d\":%s}", ev,
+                 (long)ts, (unsigned long)id, node, dJson);
   } else {
     // ยังไม่ได้เวลาจาก NTP: จำ millis ไว้ แล้วคำนวณ ts ตอนส่ง
-    n = snprintf(it.json, SF_LEN, "{\"ev\":\"%s\",\"ts\":0,\"ms\":%lu,\"id\":%lu,\"node\":%u,\"d\":%s}",
-                 ev, (unsigned long)millis(), (unsigned long)++evId, node, dJson ? dJson : "{}");
+    n = snprintf(it.json, SF_LEN, "{\"ev\":\"%s\",\"ts\":0,\"ms\":%lu,\"id\":%lu,\"node\":%u,\"d\":%s}", ev,
+                 (unsigned long)ms, (unsigned long)id, node, dJson);
   }
   if (n >= SF_LEN) return false;
-  return xQueueSend(evQueue, &it, 0) == pdTRUE;
+  bool ok = xQueueSend(netQueue, &it, 0) == pdTRUE;
+
+  if (lineWantsEvent(ev)) {
+    LineItem li = {};
+    strncpy(li.ev, ev, sizeof(li.ev) - 1);
+    strncpy(li.d, dJson, sizeof(li.d) - 1);
+    li.ts = ts;
+    li.ms = ms;
+    li.id = id;
+    li.node = node;
+    if (xQueueSend(lineQueue, &li, 0) != pdTRUE) Serial.printf("[LINE] คิวเต็ม ทิ้ง %s\n", ev);
+  }
+  return ok;
 }
 
-// ---------- คำสั่งจาก dashboard ----------
-bool netpieTakeClearAlarm() {
-  xSemaphoreTake(mtx, portMAX_DELAY);
-  bool v = clearAlarm;
-  clearAlarm = false;
-  xSemaphoreGive(mtx);
-  return v;
+bool netpieTakeCmd(NetCmd* out) { return xQueueReceive(cmdQueue, out, 0) == pdTRUE; }
+
+bool netpieTakeNodeRestore(uint8_t ids[MAX_NODES], uint8_t states[MAX_NODES], int* n) {
+  xSemaphoreTake(miscMtx, portMAX_DELAY);
+  bool ready = restoreReady;
+  if (ready) {
+    memcpy(ids, restoreIds, restoreN);
+    memcpy(states, restoreStates, restoreN);
+    *n = restoreN;
+    restoreReady = false;
+  }
+  xSemaphoreGive(miscMtx);
+  return ready;
 }
 
-int netpieSchedule(char out[][6], int maxSlots, bool* changed) {
-  xSemaphoreTake(mtx, portMAX_DELAY);
-  int n = min(schedN, maxSlots);
-  for (int i = 0; i < n; i++) strcpy(out[i], sched[i]);
-  if (changed) *changed = schedChanged;
-  schedChanged = false;
-  xSemaphoreGive(mtx);
-  return n;
+void netpiePrintTasks() {
+  Serial.printf("  stack เหลือ: netpie_task %u, LINE_task %u bytes, คิว event %d, LINE %u\n",
+                netpieTaskH ? (unsigned)uxTaskGetStackHighWaterMark(netpieTaskH) : 0u,
+                lineTaskH ? (unsigned)uxTaskGetStackHighWaterMark(lineTaskH) : 0u, sfSize(),
+                (unsigned)uxQueueMessagesWaiting(lineQueue));
 }
+
+// =====================================================================
+// ตารางยา (จำไว้ใน flash ด้วย เปิดเครื่องตอนเน็ตหลุดก็ยังมีตาราง)
+// =====================================================================
 
 static bool validHHMM(const char* s) {
-  return s && strlen(s) == 5 && isdigit(s[0]) && isdigit(s[1]) && s[2] == ':' &&
-         isdigit(s[3]) && isdigit(s[4]) && atoi(s) < 24 && atoi(s + 3) < 60;
+  return s && strlen(s) == 5 && isdigit(s[0]) && isdigit(s[1]) && s[2] == ':' && isdigit(s[3]) &&
+         isdigit(s[4]) && atoi(s) < 24 && atoi(s + 3) < 60;
 }
 
-static void saveSchedule() {  // เรียกตอนถือ mtx อยู่
-  String csv;
-  for (int i = 0; i < schedN; i++) { if (i) csv += ','; csv += sched[i]; }
-  Preferences p;
-  p.begin("spb", false);
-  p.putString("sched", csv);
-  p.end();
+static void sendScheduleCmd() {
+  NetCmd c = {};
+  c.kind = NETCMD_SCHEDULE;
+  c.n = schedN;
+  memcpy(c.slots, sched, sizeof(sched));
+  xQueueSend(cmdQueue, &c, pdMS_TO_TICKS(100));
 }
 
 static void loadSchedule() {
@@ -138,54 +187,160 @@ static void loadSchedule() {
   p.end();
   schedN = 0;
   int start = 0;
-  while (start < (int)csv.length() && schedN < MAX_SLOTS) {
+  while (start < (int)csv.length() && schedN < MAX_PILL_SLOTS) {
     int comma = csv.indexOf(',', start);
     if (comma < 0) comma = csv.length();
     String s = csv.substring(start, comma);
     if (validHHMM(s.c_str())) strcpy(sched[schedN++], s.c_str());
     start = comma + 1;
   }
-  schedChanged = schedN > 0;
+  if (schedN > 0) sendScheduleCmd();
 }
 
 static void applySchedule(JsonArrayConst arr) {
-  char tmp[MAX_SLOTS][6];
+  char tmp[MAX_PILL_SLOTS][6];
   int n = 0;
   for (JsonVariantConst v : arr) {
     const char* s = v.as<const char*>();
-    if (n < MAX_SLOTS && validHHMM(s)) strcpy(tmp[n++], s);
+    if (n < MAX_PILL_SLOTS && validHHMM(s)) strcpy(tmp[n++], s);
   }
-  xSemaphoreTake(mtx, portMAX_DELAY);
   bool diff = n != schedN;
   for (int i = 0; !diff && i < n; i++) diff = strcmp(tmp[i], sched[i]) != 0;
-  if (diff) {
-    memcpy(sched, tmp, sizeof(tmp));
-    schedN = n;
-    schedChanged = true;
-    saveSchedule();
-    Serial.printf("[netpie] ตารางยาใหม่ %d มื้อ\n", n);
-  }
-  xSemaphoreGive(mtx);
+  if (!diff) return;
+  memcpy(sched, tmp, sizeof(tmp));
+  schedN = n;
+  String csv;
+  for (int i = 0; i < schedN; i++) { if (i) csv += ','; csv += sched[i]; }
+  Preferences p;
+  p.begin("spb", false);
+  p.putString("sched", csv);
+  p.end();
+  Serial.printf("[netpie] ตารางยาใหม่ %d มื้อ\n", n);
+  sendScheduleCmd();
 }
 
-// ---------- MQTT ----------
+// =====================================================================
+// MQTT (netpie_task)
+// =====================================================================
+
+static void sendClearCmd(const char* from) {
+  NetCmd c = {};
+  c.kind = NETCMD_CLEAR_ALARM;
+  xQueueSend(cmdQueue, &c, pdMS_TO_TICKS(100));
+  Serial.printf("[netpie] ได้คำสั่ง clear_alarm (%s)\n", from);
+}
+
+// กล่องรีบูต: อ่าน box_nodes + node<n>_state + box_alarm_nodes จากคำตอบ @shadow/data/get ครั้งแรก
+static void restoreFromShadow(JsonObjectConst data) {
+  xSemaphoreTake(miscMtx, portMAX_DELAY);
+  restoreN = 0;
+  for (JsonVariantConst v : data["box_nodes"].as<JsonArrayConst>()) {
+    int id = v | 0;
+    if (id <= NODE_ID_BOX || id >= NODE_ID_RESERVED || restoreN >= MAX_NODES) continue;
+    char key[20];
+    snprintf(key, sizeof(key), "node%d_state", id);
+    restoreIds[restoreN] = id;
+    restoreStates[restoreN] = data[key] | (int)STATE_NORMAL;
+    restoreN++;
+  }
+  restoreReady = true;
+  xSemaphoreGive(miscMtx);
+
+  NetCmd c = {};
+  c.kind = NETCMD_RESTORE_ALARM;
+  for (JsonVariantConst v : data["box_alarm_nodes"].as<JsonArrayConst>()) {
+    int id = v | 0;
+    if (id > NODE_ID_BOX && id < NODE_ID_RESERVED && c.n < MAX_NODES) c.nodes[c.n++] = id;
+  }
+  if (c.n > 0) xQueueSend(cmdQueue, &c, pdMS_TO_TICKS(100));
+  Serial.printf("[netpie] คืนค่าจาก shadow: %d node, alarm ค้าง %u node\n", restoreN, c.n);
+}
+
 static void onMessage(char* topic, byte* payload, unsigned int len) {
   JsonDocument doc;
   if (deserializeJson(doc, payload, len)) return;
 
   if (!strcmp(topic, TOPIC_CMD)) {
-    // dashboard: #["pillbox"].publishMsg("spb/cmd", JSON.stringify({cmd:"clear_alarm"}))
-    if (doc["cmd"] == "clear_alarm") {
-      xSemaphoreTake(mtx, portMAX_DELAY);
-      clearAlarm = true;
-      xSemaphoreGive(mtx);
-      Serial.println("[netpie] ได้คำสั่ง clear_alarm จาก dashboard");
-    }
-  } else if (!strcmp(topic, TOPIC_SHADOW_RESP) || !strcmp(topic, TOPIC_SHADOW_CHG)) {
-    // ตอนเปิดเครื่อง (get response) และตอน dashboard writeShadow("schedule", [...]) (updated)
-    JsonArrayConst arr = doc["data"]["schedule"].as<JsonArrayConst>();
-    if (!arr.isNull()) applySchedule(arr);
+    // dashboard: #["pillbox"].publishMsg("spb/cmd", '{"cmd":"clear_alarm"}')
+    if (doc["cmd"] == "clear_alarm") sendClearCmd("dashboard msg");
+    return;
   }
+
+  bool isGet = !strcmp(topic, TOPIC_SHADOW_RESP);
+  if (!isGet && strcmp(topic, TOPIC_SHADOW_CHG) != 0) return;
+  JsonObjectConst data = doc["data"].as<JsonObjectConst>();
+  if (data.isNull()) return;
+
+  JsonArrayConst arr = data["box_schedule"].as<JsonArrayConst>();
+  if (!arr.isNull()) applySchedule(arr);
+
+  // ทางสำรองของปุ่มเคลียร์: dashboard เขียน box_clear_alarm_req (epoch) ใหม่
+  JsonVariantConst reqV = data["box_clear_alarm_req"];
+  if (!reqV.isNull()) {
+    long req = (long)reqV.as<double>();  // dashboard อาจเขียนเป็นทศนิยม (Date.now()/1000)
+    if (!isGet && clearReqSeen >= 0 && req != clearReqSeen) sendClearCmd("dashboard shadow");
+    clearReqSeen = req;  // ค่าตอนบูต (get) ถือเป็นค่าเดิม ไม่เคลียร์
+  } else if (isGet && clearReqSeen < 0) {
+    clearReqSeen = 0;
+  }
+
+  if (isGet && !gotFirstGet) {
+    gotFirstGet = true;
+    restoreFromShadow(data);
+  }
+}
+
+static float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+// publish 1 message: field ของ node (ถ้ามี) + field ของกล่องทั้งหมด
+static bool publishShadow(const char* nodeJson) {
+  JsonDocument doc;
+  JsonObject data = doc["data"].to<JsonObject>();
+  if (nodeJson) {
+    JsonDocument n;
+    if (!deserializeJson(n, nodeJson)) {
+      for (JsonPair kv : n.as<JsonObject>()) data[kv.key()] = kv.value();
+    }
+  }
+  xSemaphoreTake(snapMtx, portMAX_DELAY);
+  if (!isnan(box.temp)) data["box_temp"] = roundf(box.temp * 10) / 10;
+  if (!isnan(box.hum)) data["box_hum"] = roundf(clampf(box.hum, 0, 100));
+  data["box_lid_open"] = box.lidOpen;
+  data["box_locked"] = box.locked;
+  data["box_person"] = box.person;
+  data["box_state"] = box.state;
+  JsonArray an = data["box_alarm_nodes"].to<JsonArray>();
+  for (int i = 0; i < box.alarmN; i++) an.add(box.alarmNodes[i]);
+  JsonArray bn = data["box_nodes"].to<JsonArray>();
+  for (int i = 0; i < boxNodeN; i++) bn.add(boxNodes[i]);
+  boxDirty = false;
+  xSemaphoreGive(snapMtx);
+
+  String body;
+  serializeJson(doc, body);
+  bool ok = mqtt.publish(TOPIC_SHADOW_UPD, body.c_str());
+  if (!ok) {
+    xSemaphoreTake(snapMtx, portMAX_DELAY);
+    boxDirty = true;
+    xSemaphoreGive(snapMtx);
+  }
+  lastPublishMs = lastBoxPublishMs = millis();
+  return ok;
+}
+
+// callback ของ sfFlush: publish event ไป @msg/spb/event (LINE แยกไปทาง LINE_task)
+static bool publishEvent(const char* json) {
+  JsonDocument e;
+  if (deserializeJson(e, json)) return true;  // JSON เสีย ทิ้งไปเลย
+  if ((e["ts"] | 0L) == 0) {
+    time_t now = netpieNow();
+    if (!now) return false;  // รอ NTP ก่อน
+    e["ts"] = (long)(now - (time_t)((millis() - (uint32_t)(e["ms"] | 0UL)) / 1000UL));
+    e.remove("ms");
+  }
+  String body;
+  serializeJson(e, body);
+  return mqtt.publish(TOPIC_EVENT, body.c_str());
 }
 
 static bool connectMqtt() {
@@ -196,96 +351,55 @@ static bool connectMqtt() {
   mqtt.subscribe(TOPIC_CMD);
   mqtt.subscribe(TOPIC_SHADOW_CHG);
   mqtt.subscribe("@private/#");
-  mqtt.publish(TOPIC_SHADOW_GET, "");  // ขอ shadow ทั้งก้อน เพื่ออ่าน schedule ตอนเปิดเครื่อง
-  // หลังต่อใหม่ ส่งค่าล่าสุดทุก field ขึ้นไปอีกรอบ
-  xSemaphoreTake(mtx, portMAX_DELAY);
-  for (JsonPair kv : last.as<JsonObject>()) pending[kv.key()] = kv.value();
-  xSemaphoreGive(mtx);
-  Serial.println("[netpie] ต่อ NETPIE แล้ว");
+  mqtt.publish(TOPIC_SHADOW_GET, "");  // ตารางยา + node เดิม + alarm ค้าง (สำคัญตอนบูต)
+  Serial.println("[netpie] ต่อ NETPIE (TLS 1884) แล้ว");
   return true;
 }
 
-static void pushShadow() {
-  xSemaphoreTake(mtx, portMAX_DELAY);
-  if (pending.size() == 0) { xSemaphoreGive(mtx); return; }
-  JsonDocument msg;
-  msg["data"] = pending;
-  String body;
-  serializeJson(msg, body);
-  xSemaphoreGive(mtx);
-
-  if (mqtt.publish(TOPIC_SHADOW_UPD, body.c_str())) {
-    // ล้างเฉพาะ field ที่ยังเป็นค่าเดิม (ระหว่างส่ง loop() อาจแก้ field ใหม่เข้ามา)
-    xSemaphoreTake(mtx, portMAX_DELAY);
-    for (JsonPair kv : msg["data"].as<JsonObject>()) {
-      if (pending[kv.key()] == kv.value()) pending.remove(kv.key());
-    }
-    xSemaphoreGive(mtx);
-  }
-}
-
-// callback ของ sfFlush: publish event ไป @msg/spb/event แล้วส่ง LINE
-static bool publishEvent(const char* json) {
-  JsonDocument e;
-  if (deserializeJson(e, json)) return true;  // JSON เสีย ทิ้งไปเลย
-  time_t now = netpieNow();
-  time_t ts = e["ts"] | (time_t)0;
-  if (ts == 0) {
-    if (!now) return false;  // รอ NTP ก่อน
-    ts = now - (time_t)((millis() - (uint32_t)(e["ms"] | 0UL)) / 1000UL);
-    e["ts"] = ts;
-    e.remove("ms");
-  }
-  String body;
-  serializeJson(e, body);
-  if (!mqtt.publish(TOPIC_EVENT, body.c_str())) return false;
-
-  // เก็บ event ล่าสุดไว้ใน shadow ด้วย ให้ dashboard โชว์ได้ (@msg ไม่ถูกเก็บในฐานข้อมูล)
-  const char* ev = e["ev"] | "";
-  netpieSet("last_ev", ev);
-  netpieSet("last_ev_ts", (int)ts);
-  netpieSetJson("last_event", body.c_str());  // payload เดียวกับ @msg/spb/event เป๊ะ
-
-  char key[32], text[300];
-  snprintf(key, sizeof(key), "%ld_%lu", (long)ts, (unsigned long)(e["id"] | 0UL));
-  String d;
-  serializeJson(e["d"], d);
-  uint8_t node = e["node"] | 0;
-  if (lineTextForEvent(ev, ts, d.c_str(), now, node, text, sizeof(text))) {
-    // LINE ไม่ผ่านชั่วคราว → ส่งทั้ง event ใหม่ (retry key เดิม ญาติไม่ได้ LINE ซ้ำ)
-    if (lineSend(text, key) == LINE_RETRY) return false;
-  }
-  return true;
-}
-
-// ---------- task (core 0) ----------
 static void netpieTask(void*) {
-  uint32_t tShadow = 0, tReconnect = 0, tFlushRetry = 0;
+  uint32_t tReconnect = 0, tFlushRetry = 0;
   bool ntpStarted = false;
-  int lastQueue = -1;
+  bool wasConnected = false;
 
   for (;;) {
-    vTaskDelay(pdMS_TO_TICKS(50));
+    vTaskDelay(pdMS_TO_TICKS(20));
 
-    // ย้าย event ที่ loop() ส่งมา เข้าคิว store_forward (เน็ตหลุดก็เก็บไว้ได้)
-    EvItem it;
-    while (xQueueReceive(evQueue, &it, 0) == pdTRUE) sfPush(it.json);
-    if (sfSize() != lastQueue) { lastQueue = sfSize(); netpieSet("queue", lastQueue); }
-
-    if (WiFi.status() != WL_CONNECTED) { online = false; continue; }  // Wi-Fi ต่อใหม่เองอัตโนมัติ
-    if (!ntpStarted) { configTzTime(LOCAL_TZ, "pool.ntp.org", "time.google.com"); ntpStarted = true; }
-
-    if (!mqtt.connected()) {
-      online = false;
-      if (millis() - tReconnect < RECONNECT_MS) continue;
-      tReconnect = millis();
-      if (!connectMqtt()) continue;
+    // ----- ต่อเน็ต -----
+    bool conn = false;
+    if (WiFi.status() == WL_CONNECTED) {
+      if (!ntpStarted) { configTzTime(LOCAL_TZ, "pool.ntp.org", "time.google.com"); ntpStarted = true; }
+      if (!mqtt.connected() && millis() - tReconnect >= RECONNECT_MS) {
+        tReconnect = millis();
+        connectMqtt();
+      }
+      conn = mqtt.connected();
     }
-    online = true;
-    mqtt.loop();
+    online = conn;
 
+    // ----- net_queue: event → store_forward เสมอ, shadow → publish หรือทิ้ง -----
+    NetItem it;
+    while (xQueueReceive(netQueue, &it, 0) == pdTRUE) {
+      if (it.kind == NET_EVENT) sfPush(it.json);
+      else if (conn) publishShadow(it.json);
+      // เน็ตหลุด: shadow ไม่ส่งตามทีหลัง (Feed จะลงเวลาผิด) เน็ตกลับมาส่งค่าปัจจุบันแทน
+    }
+    if (!conn) { wasConnected = false; continue; }
+
+    mqtt.loop();
     uint32_t now = millis();
-    if (now - tShadow >= SHADOW_PUSH_MS) { tShadow = now; pushShadow(); }
+
+    bool dirty;
+    xSemaphoreTake(snapMtx, portMAX_DELAY);
+    dirty = boxDirty;
+    xSemaphoreGive(snapMtx);
+    if (!wasConnected) {
+      publishShadow(nullptr);  // เน็ตเพิ่งกลับ: ค่าปัจจุบันของกล่อง
+      wasConnected = true;
+    } else if (dirty && now - lastBoxPublishMs >= BOX_PUBLISH_MIN_MS) {
+      publishShadow(nullptr);  // เปิดฝา / ล็อก / เคลียร์ alarm ฯลฯ ต้องเห็นทันที
+    } else if (now - lastPublishMs >= STATUS_INTERVAL) {
+      publishShadow(nullptr);  // เงียบเกิน 60 วิ (ไม่มี node online) ให้ box_temp / box_hum ไม่ค้าง
+    }
 
     if (sfSize() > 0 && (int32_t)(now - tFlushRetry) >= 0) {
       sfFlush(publishEvent);
@@ -294,21 +408,68 @@ static void netpieTask(void*) {
   }
 }
 
+// =====================================================================
+// LINE_task
+// =====================================================================
+
+static void lineTask(void*) {
+  for (;;) {
+    LineItem it;
+    // peek: ลบออกจากคิวเมื่อส่งสำเร็จ (หรือผิดถาวร) เท่านั้น
+    if (xQueuePeek(lineQueue, &it, portMAX_DELAY) != pdTRUE) continue;
+    time_t now = netpieNow();
+    time_t ts = it.ts;
+    if (ts == 0) {
+      if (!now) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }  // รอ NTP ก่อน
+      ts = now - (time_t)((millis() - it.ms) / 1000UL);
+    }
+    char text[320];
+    if (lineTextForEvent(it.ev, ts, it.d, now, it.node, text, sizeof(text))) {
+      char key[32];  // ค่าคงที่ต่อ event → retry แล้ว LINE ไม่ส่งซ้ำ
+      snprintf(key, sizeof(key), "%lu_%lu", it.ts ? (unsigned long)it.ts : (unsigned long)it.ms,
+               (unsigned long)it.id);
+      if (lineSend(text, key) == LINE_RETRY) {
+        vTaskDelay(pdMS_TO_TICKS(LINE_RETRY_MS));
+        continue;
+      }
+      Serial.printf("[LINE] ส่งแล้ว %s\n", it.ev);
+    }
+    xQueueReceive(lineQueue, &it, 0);
+  }
+}
+
+// =====================================================================
+
 void netpieBegin() {
-  mtx = xSemaphoreCreateMutex();
-  evQueue = xQueueCreate(8, sizeof(EvItem));
+  snapMtx = xSemaphoreCreateMutex();
+  miscMtx = xSemaphoreCreateMutex();
+  netQueue = xQueueCreate(NET_QUEUE_LEN, sizeof(NetItem));
+  lineQueue = xQueueCreate(LINE_QUEUE_LEN, sizeof(LineItem));
+  cmdQueue = xQueueCreate(6, sizeof(NetCmd));
+  box.temp = box.hum = NAN;
+  strcpy(box.state, "idle");
+  box.locked = true;
   loadSchedule();
 
-  // ESP-NOW ต้องใช้ WIFI_STA และ channel เดียวกับ router
-  // → เรียก netpieBegin() ก่อน linkBegin() (espnow_link จัดการไล่ channel ฝั่งกำไลให้)
+  // ESP-NOW ต้องใช้ WIFI_STA และ channel เดียวกับ router → เรียกก่อน linkBegin()
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_SSID, WIFI_PASS);
 
+  if (strlen(NETPIE_CA_CERT) > 0) {
+    net.setCACert(NETPIE_CA_CERT);
+    Serial.println("[netpie] TLS ตรวจ certificate ของ server (setCACert)");
+  } else {
+    net.setInsecure();
+    Serial.println("[netpie] TLS แบบไม่ตรวจ certificate (ยังไม่ได้ใส่ NETPIE_CA_CERT)");
+  }
   mqtt.setServer(NETPIE_HOST, NETPIE_PORT);
   mqtt.setCallback(onMessage);
-  mqtt.setBufferSize(1024);  // shadow ทั้งก้อนตอน get ใหญ่กว่า 256 bytes ค่าเริ่มต้น
+  mqtt.setBufferSize(2048);  // คำตอบ shadow ทั้งก้อนตอน get
   mqtt.setKeepAlive(30);
+  mqtt.setSocketTimeout(5);
 
-  xTaskCreatePinnedToCore(netpieTask, "netpie", 12288, nullptr, 1, nullptr, 0);
+  xTaskCreatePinnedToCore(netpieTask, "netpie_task", STACK_NETPIE, nullptr, PRIO_NETPIE, &netpieTaskH,
+                          TASK_CORE);
+  xTaskCreatePinnedToCore(lineTask, "LINE_task", STACK_LINE, nullptr, PRIO_LINE, &lineTaskH, TASK_CORE);
 }

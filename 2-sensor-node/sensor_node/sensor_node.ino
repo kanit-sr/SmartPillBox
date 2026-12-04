@@ -41,6 +41,11 @@ float    window_buf[IMU_WINDOW_SAMPLES * IMU_AXES];  // สำเนา ring buf
 uint32_t last_infer_ms = 0;
 uint32_t infer_after_sample = 0;  // รันโมเดลได้เมื่อ IMU เก็บ sample ถึงเลขนี้ (กันจับการล้มเดิมซ้ำหลังกลับ NORMAL)
 uint32_t infer_runs = 0;
+// ผลโหวต 3 ครั้งล่าสุด (เดินพร้อม vote ring ใน fall_detector) ไว้หา conf = p(fall) สูงสุดในกลุ่มที่โหวตล้ม
+// และ IMU peak ของ window เดียวกันนั้น (message-format.md หัวข้อ "ผล AI")
+float     vote_p[FALL_VOTE_WINDOW];      // 0 = window นั้นไม่โหวตล้ม
+ImuSample vote_imu[FALL_VOTE_WINDOW];
+uint8_t   vote_i = 0;
 
 // ---------- STATUS ----------
 uint32_t next_status_ms = 0;
@@ -86,7 +91,8 @@ void handle_ack_cmd() {
   if (cmd & CMD_PILL_REMIND) {
     LOG("[cmd] pill remind -> vibrate x3\n");
     motor_pill_remind();
-  } else if (cmd & CMD_FALL_CLEARED) {
+  }
+  if (cmd & CMD_FALL_CLEARED) {  // กล่อง OR คำสั่งรวมกันได้ ต้องเช็คแยกทุก bit
     LOG("[cmd] fall alarm cleared at box -> long vibrate\n");
     motor_fall_cleared();
   }
@@ -95,6 +101,8 @@ void handle_ack_cmd() {
 void enter_normal() {
   state = State::ST_NORMAL;
   fall_detector_reset();
+  memset(vote_p, 0, sizeof(vote_p));
+  vote_i = 0;
   // ข้อมูลการล้ม (หรือการกระแทก) ยังค้างใน ring buffer → รอให้เก็บใหม่ครบ 1 window ก่อนรันโมเดลอีก
   infer_after_sample = imu_sample_count() + IMU_WINDOW_SAMPLES;
   LOG("[state] NORMAL\n");
@@ -115,14 +123,18 @@ ImuSample window_peak(const float *w) {
   return to_imu_sample(w + best * IMU_AXES);
 }
 
-// เรียกตอน window_buf ยังเป็น window ที่โมเดลเพิ่งทายว่าล้ม
-void start_countdown(uint8_t conf) {
+// AI ตอบล้ม: conf / IMU มาจาก window ที่ p(fall) สูงสุดในกลุ่มที่โหวตล้ม
+void start_countdown() {
+  uint8_t best = 0;
+  for (uint8_t i = 1; i < FALL_VOTE_WINDOW; i++)
+    if (vote_p[i] > vote_p[best]) best = i;
+  const int conf = (int)(vote_p[best] * 100 + 0.5f);
   state = State::ST_FALL_COUNTDOWN;
-  fall_conf = conf;
-  fall_imu = window_peak(window_buf);
+  fall_conf = conf > 100 ? 100 : conf;
+  fall_imu = vote_imu[best];
   event_ms = millis();
   motor_on();  // สั่นตลอดช่วงนับถอยหลัง
-  LOG("[state] FALL_COUNTDOWN conf=%u (กดปุ่มภายใน %lu วิ เพื่อยกเลิก)\n", conf, FALL_COUNTDOWN / 1000);
+  LOG("[state] FALL_COUNTDOWN conf=%u (กดปุ่มภายใน %lu วิ เพื่อยกเลิก)\n", fall_conf, FALL_COUNTDOWN / 1000);
 }
 
 void start_alert(MsgType type) {
@@ -265,8 +277,11 @@ void setup() {
       model_ok ? "OK" : "FAIL");
 
   motor_boot();
-  next_status_ms = millis() + FIRST_STATUS_DELAY_MS;
   enter_normal();
+  // spec: STATUS ทันทีตอนบูต ให้กล่องรู้ flags ก่อน packet อื่น (ยังไม่มีชีพจร hr = spo2 = 0)
+  imu_update();
+  send_status();
+  next_status_ms = millis() + FIRST_STATUS_DELAY_MS;  // รอบถัดไปวัดชีพจรจริงแล้วส่ง
 }
 
 void loop() {
@@ -302,13 +317,17 @@ void loop() {
         const FallResult r = fall_detector_run(window_buf);
         model_last_ok = r.ok;
         infer_runs++;
+        if (r.ok) {  // fall_detector นับโหวตเฉพาะรอบที่รันสำเร็จ → ring นี้ก็เหมือนกัน
+          vote_p[vote_i] = r.vote ? r.p_fall : 0;
+          if (r.vote) vote_imu[vote_i] = window_peak(window_buf);
+          vote_i = (vote_i + 1) % FALL_VOTE_WINDOW;
+        }
         if (r.ok && (r.vote || infer_runs % 20 == 0)) {
           LOG("[ai] p_fall=%.2f vote=%d dsp=%dms nn=%dms imu_missed=%lu\n", r.p_fall, r.vote, r.dsp_ms, r.nn_ms,
               (unsigned long)imu_missed_samples());
         }
         if (r.detected) {
-          const int conf = (int)(r.p_fall * 100 + 0.5f);
-          start_countdown(conf > 100 ? 100 : conf);
+          start_countdown();
           break;
         }
       }

@@ -1,21 +1,22 @@
 # 3. Gateway & Cloud (กล่องยา) — พสิษฐ์
 
 
-ESP32 DevKit + Reed + DHT11 + Ultrasonic + RGB LED + Buzzer + ปุ่มเคลียร์
+ESP32 DevKit + Reed + DHT11 + Ultrasonic + RGB LED + Buzzer + ปุ่ม + servo SG90 (กลอนฝา, GPIO13)
 
 | ไฟล์ | หน้าที่ |
 |---|---|
-| `config.h` | ขา GPIO, ค่าตั้งต่างๆ |
-| `secrets.example.h` | ตัวอย่าง Wi-Fi/NETPIE/LINE (copy เป็น secrets.h) |
-| `sensors.*` | Reed (เปิดฝาค้าง >2 วิ), Ultrasonic, DHT11 |
+| `config.h` | ขา GPIO, ค่าตั้ง, priority / stack ของ task |
+| `secrets.example.h` | ตัวอย่าง Wi-Fi/NETPIE/LINE/root CA (copy เป็น secrets.h) |
+| `inputs.*` | ปุ่ม + reed แบบ interrupt (ISR → `btn_queue`) debounce, กดสั้น / ค้าง 3 วิ, ฝาเปิด / ปิดค้าง |
+| `sensors.*` | Ultrasonic, DHT11 (ทุก 2 วิ) |
 | `indicator.*` | RGB LED + รูปแบบเสียง buzzer |
-| `button.*` | ปุ่มเคลียร์ alarm |
-| `pill_schedule.*` | เตือนยา 10/30 นาที, pill_taken/missed |
-| `fall_alarm.*` | alarm ล้ม 0–2 นาที / หลัง 2 นาที / 10 นาที |
-| `node_monitor.*` | แบตต่ำ, กำไลขาดการติดต่อ 3 นาที |
-| `netpie.*` | Wi-Fi, NTP, MQTT, shadow, event + store-and-forward, คำสั่งเคลียร์/ตารางยาจาก dashboard |
+| `latch.*` | กลอนฝา SG90: ปลดตอนถึงเวลายา, ล็อกเมื่อครบ 30 นาที + ฝาปิด, ปลดฉุกเฉิน (กดค้าง 3 วิ) |
+| `pill_schedule.*` | เตือนยา 10/30 นาที, pill_taken/missed, ช่วงเวลามื้อยา (ให้กลอน) |
+| `fall_alarm.*` | alarm ล้ม / SOS หลาย node (`box_alarm_nodes`) 0–2 นาที / หลัง 2 นาที / 10 นาที |
+| `node_monitor.*` | ตาราง node: `node<n>_*` ตาม `flags`, แบตต่ำ, ขาดการติดต่อ, คืนค่าตอนรีบูต |
+| `netpie.*` | Wi-Fi, NTP, MQTT TLS 1884, shadow, event + store-and-forward, คำสั่งจาก dashboard, `LINE_task` |
 | `line_notify.*` | LINE Messaging API (push / broadcast) + ข้อความของแต่ละ event |
-| `gateway.ino` | setup/loop + state machine ของกล่องยา |
+| `gateway.ino` | สร้าง task + `link_task` / `box_task` |
 
 ไฟล์ทั้งหมดอยู่ใน `gateway/` (folder เดียวกับ .ino) — Arduino IDE จะเปิดเป็น tab ให้เอง
 
@@ -23,43 +24,36 @@ Library ที่ต้องลงเพิ่ม (Library Manager): **PubSubCl
 
 ตั้งค่า NETPIE + LINE ทีละขั้น: [SETUP-cloud.md](SETUP-cloud.md) · Device Schema: [netpie-device-schema.json](../1-system-architect/docs/netpie-device-schema.json)
 
-## netpie.* ทำงานยังไง
+## โครง task (FreeRTOS, E1) — state-diagram.md หัวข้อ 0
 
-```
-กล่องยา ──MQTT──► NETPIE2020 (shadow + feed) ◄── NETPIE dashboard เดิม (4-dashboard-testing/dashboard)
-   └──HTTPS──► LINE Messaging API ──► LINE ญาติ
-```
+ทุก task อยู่ core 1 (core 0 ปล่อยให้ Wi-Fi / ESP-NOW) แล้วลบ `loop()` ทิ้ง
 
-- งาน network ทั้งหมดรันใน FreeRTOS task แยก (core 0) → `loop()` ไม่ค้างตอนต่อเน็ต/ส่ง LINE
-- event ทุกตัวเข้า `store_forward` ก่อน เน็ตหลุดก็ไม่หาย พอเน็ตกลับค่อยส่งตาม + LINE ต่อท้าย "(ส่งช้า เกิดเมื่อ ...)"
-- LINE ใช้ `X-Line-Retry-Key` → retry แล้วญาติไม่ได้ข้อความซ้ำ
-- event ล่าสุดเขียนลง shadow (`last_ev`, `last_ev_ts`) ด้วย เพราะ `@msg` ไม่ถูกเก็บในฐานข้อมูลของ NETPIE
+| task | priority | stack | ทำอะไร |
+|---|---|---|---|
+| `link_task` | 4 | 4 KB | packet จากกำไล → ตาราง node, shadow ของ node (1 packet = 1 message), event ของ node, node timeout (ACK ตอบทันทีใน `espnow_link`) |
+| `box_task` | 3 | 4 KB | ทุก 20 ms: ปุ่ม / reed จาก ISR, sensor, ตารางยา, fall alarm, กลอน, LED / buzzer, `box_*` |
+| `netpie_task` | 2 | 8 KB | MQTT over TLS port 1884, publish shadow (field ของ node + `box_*` ใน message เดียว), event ผ่าน `store_forward`, คำสั่ง, NTP |
+| `LINE_task` | 1 | 8 KB | HTTPS LINE ทีละข้อความ (peek → ลบเมื่อส่งสำเร็จ), ช้ากว่า `ts` เกิน 1 นาทีต่อท้าย "(ส่งช้า ...)" |
 
-## gateway.ino ทำงานยังไง
+queue: `rx_queue` (ใน espnow_link), `btn_queue`, `alarm_queue`, `net_queue`, `line_queue`, `cmd_queue` · mutex: `box_snapshot`
 
-```
-loop():
-  linkLoop()          packet จากกำไล → node_monitor (shadow hr_<n>, แบตต่ำ, ขาดการติดต่อ)
-                                     → fall_alarm (fall_confirmed / sos / fall_cancelled)
-  ปุ่มกล่อง           มี alarm ล้ม → เคลียร์ (fall_acknowledged) / ไม่มี → ปิดเสียงเตือนยา
-  netpieTakeClearAlarm()  ปุ่มเคลียร์บน dashboard
-  netpieSchedule()    ตารางยาใหม่ → pill_schedule
-  pillLoop()          เตือนยา 10/30 นาที, pill_taken / pill_missed
-  updateOutputs()     เลือก LED / buzzer / box_state ตามลำดับความสำคัญ (state-diagram.md ข้อ 3)
-```
-
-ชื่อ field ใน shadow แยกต่อ node (`hr_1`, `spo2_1`, `batt_1`, `node_online_1`, ...) ตาม [netpie-schema.md](../1-system-architect/docs/netpie-schema.md)
+- shadow **ไม่เข้า** `store_forward` (เน็ตหลุดทิ้ง เน็ตกลับส่งค่าปัจจุบัน), packet ซ้ำไม่ publish
+- field ของ node ส่งตาม `flags` ของ STATUS ล่าสุด (bit0 hr/spo2, bit1 IMU, bit2 conf) ส่วน `node<n>_state`, `node<n>_online` ส่งเสมอ
+- ตอนบูตอ่าน `box_nodes`, `node<n>_state`, `box_alarm_nodes`, `box_schedule` จาก `@shadow/data/get` → ลงทะเบียน node เดิม / กลับเข้า alarm แบบเงียบ
+- TLS: ใส่ `NETPIE_CA_CERT` ใน `secrets.h` = ตรวจ server (`setCACert`) เว้นว่าง = `setInsecure()`
 
 ### ทดสอบทาง Serial Monitor (115200)
 
 | key | ทำอะไร |
 |---|---|
-| `p` | เริ่มเตือนยาทันที |
-| `f` / `s` | จำลองล้ม / SOS จากกำไล #1 (ส่ง LINE จริง) |
+| `p` | เริ่มเตือนยาทันที (กลอนปลด) |
+| `f` / `s` / `c` | จำลอง FALL_CONFIRMED / SOS / FALL_CANCELLED จากกำไล #1 ผ่าน `link_task` (ส่ง LINE จริง) |
 | `b` | จำลอง STATUS แบต 15% จากกำไล #1 (ส่ง LINE จริงครั้งแรก) |
+| `x` | เคลียร์ alarm (เหมือนกดปุ่มสั้น) |
+| `u` | ปลดกลอนฉุกเฉิน (เหมือนกดปุ่มค้าง 3 วิ) |
 | `t` | บังคับที่เก็บยาร้อนเกิน (storage_warn) |
-| `?` | พิมพ์สถานะทุกโมดูล |
+| `?` | พิมพ์สถานะทุกโมดูล + stack ที่เหลือของแต่ละ task |
 
-เดโมในห้อง: ตั้ง `#define DEMO_FAST 1` ใน `config.h` เวลาที่เป็นนาที (เตือนยา 10/30, alarm 2/10, ที่เก็บยา 10) จะหดเป็นวินาที
+เดโมในห้อง: ตั้ง `#define DEMO_FAST 1` ใน `config.h` เวลาที่เป็นนาที (เตือนยา 10/30, alarm 2/10, ที่เก็บยา 10, กลอนปลด 30) จะหดเป็นวินาที
 
 ทดสอบ dashboard ก่อนมีฮาร์ดแวร์: `4-dashboard-testing/tools/mock_box.py` (กล่องจำลอง ส่งเข้า NETPIE ไม่ส่ง LINE)
