@@ -29,12 +29,16 @@ class PayloadChecks(unittest.TestCase):
         checker.check_mock(self.mock)
         self.assertEqual(set(checker.EVENT_FIELDS), {event["ev"] for event in self.mock["events"]})
 
+    def test_fixture_fields_exist_in_repository_netpie_schema(self):
+        schema = checker.read_json(PART.parent / "1-system-architect/docs/netpie-device-schema.json")
+        self.assertFalse(self.mock["shadow_update"]["data"].keys() - schema["properties"].keys())
+
     def test_partial_shadow_and_zero_values_are_valid(self):
         result = checker.check_log([record({"data": {"hr": 0, "spo2": 0, "batt": 0}}, "@shadow/data/update")])
         self.assertEqual(result.shadows, 1)
 
     def test_full_fixture_requires_all_shadow_fields(self):
-        del self.mock["shadow_update"]["data"]["queue"]
+        del self.mock["shadow_update"]["data"]["box_locked"]
         with self.assertRaisesRegex(checker.ValidationError, "missing fields"):
             checker.check_mock(self.mock)
 
@@ -129,6 +133,31 @@ class PayloadChecks(unittest.TestCase):
             self.assertEqual(bad.returncode, 1)
             missing = subprocess.run([sys.executable, "-B", str(SCRIPT), "--log", str(Path(directory) / "missing.jsonl")], capture_output=True, text=True)
             self.assertEqual(missing.returncode, 2)
+
+    def test_current_partial_nodes_and_optional_sensors(self):
+        checker.validate_shadow({"data": {"node254_state": 4, "node254_online": False}})
+        checker.validate_shadow({"data": {"node1_hr": 0, "node1_acc_x": -16, "node1_gyro_z": 2000}})
+        checker.validate_shadow({"data": {"box_schedule": [], "box_locked": False}})
+
+    def test_current_bounds_and_unknown_nodes(self):
+        for key, value in (("node0_hr", 70), ("node255_hr", 70), ("node1_state", 5),
+                           ("node1_hr", True), ("node1_acc_x", 17), ("node1_batt", 20),
+                           ("box_nodes", [1, 1]), ("box_alarm_nodes", [True]),
+                           ("box_schedule", ["08:00"] * 9)):
+            with self.subTest(key=key), self.assertRaises(checker.ValidationError):
+                checker.validate_shadow({"data": {key: value}})
+
+    def test_event_node_and_new_events(self):
+        for node in (0, 1, 254):
+            checker.validate_event(dict(ev="fall_unanswered", id=1, ts=1, node=node, d=dict(after_s=600)))
+        for node in (True, -1, 255, "1"):
+            with self.subTest(node=node), self.assertRaises(checker.ValidationError):
+                checker.validate_event(dict(self.event, node=node))
+        checker.validate_event(dict(ev="emergency_unlock", id=2, ts=1, node=0, d=dict(in_slot=False)))
+
+    def test_same_event_id_on_different_nodes_is_conflict(self):
+        with self.assertRaisesRegex(checker.ValidationError, "conflicting"):
+            checker.check_log([record(self.event), record(dict(self.event, node=2))])
 
 
 if __name__ == "__main__":

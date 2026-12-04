@@ -1,5 +1,5 @@
 {
-  "_note": "MOCK เท่านั้น: shadow ตัวอย่างและ event แยกกรณีครบ 10 ชนิด ไม่ใช่ลำดับเหตุการณ์จริงหรือหลักฐานจากอุปกรณ์; timestamp เป็นค่าคงที่สำหรับทดสอบ",
+  "_note": "MOCK protocol v2: 3 nodes and 12 independent event examples. Synthetic timestamps; no hardware measurements.",
   "shadow_update": {
     "data": {
       "box_alarm_nodes": [],
@@ -32,7 +32,8 @@
       "node2_online": true,
       "node2_state": 0,
       "node3_online": true,
-      "node3_state": 0
+      "node3_state": 0,
+      "box_locked": true
     }
   },
   "events": [
@@ -44,7 +45,8 @@
         "hr": 110,
         "spo2": 95,
         "conf": 91
-      }
+      },
+      "node": 1
     },
     {
       "ev": "fall_acknowledged",
@@ -53,15 +55,101 @@
       "d": {
         "by": "dashboard",
         "after_s": 60
+      },
+      "node": 1
+    },
+    {
+      "ev": "fall_cancelled",
+      "ts": 1763171100,
+      "id": 44,
+      "d": {
+        "conf": 82
+      },
+      "node": 1
+    },
+    {
+      "ev": "sos",
+      "ts": 1763171160,
+      "id": 45,
+      "d": {
+        "hr": 92,
+        "spo2": 97
+      },
+      "node": 1
+    },
+    {
+      "ev": "pill_taken",
+      "ts": 1763171220,
+      "id": 46,
+      "d": {
+        "slot": "08:00",
+        "late_min": 2
+      },
+      "node": 0
+    },
+    {
+      "ev": "pill_missed",
+      "ts": 1763171280,
+      "id": 47,
+      "d": {
+        "slot": "12:00"
+      },
+      "node": 0
+    },
+    {
+      "ev": "low_battery",
+      "ts": 1763171340,
+      "id": 48,
+      "d": {
+        "batt": 19
+      },
+      "node": 1
+    },
+    {
+      "ev": "node_offline",
+      "ts": 1763171400,
+      "id": 49,
+      "d": {
+        "last_seen": 1763171210
+      },
+      "node": 1
+    },
+    {
+      "ev": "node_power_off",
+      "ts": 1763171460,
+      "id": 50,
+      "d": {
+        "batt": 63
+      },
+      "node": 1
+    },
+    {
+      "ev": "storage_warn",
+      "ts": 1763171520,
+      "id": 51,
+      "d": {
+        "temp": 33.5,
+        "hum": 85
+      },
+      "node": 0
+    },
+    {
+      "ev": "fall_unanswered",
+      "ts": 1763171580,
+      "id": 52,
+      "node": 1,
+      "d": {
+        "after_s": 600
       }
     },
-    { "ev": "fall_cancelled", "ts": 1763171100, "id": 44, "d": { "conf": 82 } },
-    { "ev": "sos", "ts": 1763171160, "id": 45, "d": { "hr": 92, "spo2": 97 } },
-    { "ev": "pill_taken", "ts": 1763171220, "id": 46, "d": { "slot": "08:00", "late_min": 2 } },
-    { "ev": "pill_missed", "ts": 1763171280, "id": 47, "d": { "slot": "12:00" } },
-    { "ev": "low_battery", "ts": 1763171340, "id": 48, "d": { "batt": 19 } },
-    { "ev": "node_offline", "ts": 1763171400, "id": 49, "d": { "last_seen": 1763171210 } },
-    { "ev": "node_power_off", "ts": 1763171460, "id": 50, "d": { "batt": 63 } },
-    { "ev": "storage_warn", "ts": 1763171520, "id": 51, "d": { "temp": 33.5, "hum": 85 } }
+    {
+      "ev": "emergency_unlock",
+      "ts": 1763171640,
+      "id": 53,
+      "node": 0,
+      "d": {
+        "in_slot": false
+      }
+    }
   ]
 }

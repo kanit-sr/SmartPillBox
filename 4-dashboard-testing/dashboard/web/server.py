@@ -75,8 +75,8 @@ def snapshot(credentials):
 
 
 def validate_schedule(value):
-    if not isinstance(value, list) or not value or any(not isinstance(t, str) or not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", t) for t in value):
-        raise APIError("ตารางยาต้องมีเวลา HH:MM ระหว่าง 00:00–23:59", 400)
+    if not isinstance(value, list) or len(value) > 8 or any(not isinstance(t, str) or not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", t) for t in value):
+        raise APIError("ตารางยารับเวลา HH:MM สูงสุด 8 มื้อ หรือ [] เพื่อล้างตาราง", 400)
     if len(set(value)) != len(value):
         raise APIError("เวลาตารางยาซ้ำกัน", 400)
     return sorted(value)
@@ -179,7 +179,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(200, {"ok": True}, cookie="spb_session=; HttpOnly; SameSite=Strict; Path=/api; Max-Age=0")
             elif self.path == "/api/schedule":
                 times = validate_schedule(body.get("schedule"))
-                netpie(self.credentials(), "/shadow/data", "PUT", {"data": {"schedule": times}})
+                netpie(self.credentials(), "/shadow/data", "PUT", {"data": {"box_schedule": times}})
                 self.send(200, {"accepted": True})
             elif self.path == "/api/command":
                 if body != {"cmd": "clear_alarm"}:

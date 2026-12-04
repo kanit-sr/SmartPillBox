@@ -40,7 +40,7 @@
       if (fingerprints.get(node) === fingerprint) continue;
       fingerprints.set(node, fingerprint);
       const samples = history.get(node) || [];
-      samples.push({ t: now, value: ['offline', 'stale', 'unknown'].includes(state) ? null : hr });
+      samples.push({ t: now, value: ['offline', 'power_off', 'stale', 'unknown'].includes(state) ? null : hr });
       history.set(node, samples.slice(-120));
     }
   }
@@ -48,8 +48,9 @@
     shadow = C.shadowData(data.shadow); gateway = data.gateway_online;
     lastRead = Date.now();
     const newEvent = log.add(shadow.last_event);
-    if (pendingAlarm && newEvent && shadow.last_event.ev === 'fall_acknowledged' && shadow.last_event.d?.by === 'dashboard' && shadow.last_event.node === pendingAlarm.node && shadow.last_event.ts * 1000 >= pendingAlarm.at - 1000) {
-      showNotice('ได้รับ fall_acknowledged จากกล่องแล้ว ตรวจเสียงและไฟที่อุปกรณ์เพื่อยืนยันผลจริง');
+    if (pendingAlarm?.accepted && (C.alarmCleared(shadow, gateway) ||
+        (newEvent && shadow.last_event.ev === 'fall_acknowledged' && shadow.last_event.d?.by === 'dashboard' && shadow.last_event.node === pendingAlarm.node && shadow.last_event.ts * 1000 >= pendingAlarm.at - 1000))) {
+      showNotice('อ่านสถานะหลังส่งคำสั่งแล้ว กล่องรายงานว่าเคลียร์ alarm แล้ว ตรวจเสียงและไฟที่อุปกรณ์ประกอบ');
       pendingAlarm = null;
     }
     addSamples(lastRead); render();
@@ -66,12 +67,18 @@
     $('node-select').replaceChildren(...(ids.length ? ids : [1]).map(id => new Option(`กำไล #${id}`, id)));
     $('node-select').value = String(selected);
     const state = C.nodeState(shadow, selected, gateway);
-    const labels = { online: 'ออนไลน์', offline: 'ขาดการติดต่อ', stale: 'ข้อมูลเก่า', unverified: 'รายงานว่าออนไลน์', unknown: 'ยังยืนยันไม่ได้' };
+    const labels = { online: 'ออนไลน์', offline: 'ขาดการติดต่อ', power_off: 'ปิดเครื่อง', stale: 'ข้อมูลเก่า', unverified: 'รายงานว่าออนไลน์', unknown: 'ยังยืนยันไม่ได้' };
     text('node-status', labels[state]);
     text('node-caption', `กำไล #${selected} · ${['online', 'unverified'].includes(state) ? 'ค่าล่าสุดที่อุปกรณ์รายงาน' : 'ค่าที่แสดงอาจเป็นข้อมูลเก่า โปรดตรวจการเชื่อมต่อ'}`);
     const seen = C.nodeValue(shadow, 'node_last_seen', selected);
     text('last-seen', C.numeric(seen, 1) === null ? 'ไม่มีเวลาติดต่อล่าสุดจากอุปกรณ์' : `ติดต่อล่าสุด ${when(seen)}`);
     for (const field of ['hr', 'spo2', 'batt']) text(field, valueText(C.metric(shadow, field, selected)));
+    for (const group of ['acc', 'gyro']) {
+      const limit = group === 'acc' ? 16 : 2000;
+      text(group, ['x', 'y', 'z'].map(axis => valueText(C.numeric(shadow[`${group}_${axis}_${selected}`], -limit, limit))).join(' / '));
+    }
+    text('confidence', valueText(C.numeric(shadow[`conf_${selected}`], 0, 100)));
+    text('packet-state', ['ปกติ', 'ยกเลิกล้ม', 'ยืนยันล้ม', 'SOS', 'ปิดเครื่อง'][shadow[`state_${selected}`]] ?? 'ไม่มีข้อมูล');
     text('hr-note', C.metric(shadow, 'hr', selected) === null ? 'ไม่มีข้อมูลการวัด' : 'ค่าล่าสุดที่อ่านพบ');
     text('spo2-note', C.metric(shadow, 'spo2', selected) === null ? 'ไม่มีข้อมูลการวัด' : 'ค่าล่าสุดที่อ่านพบ');
     const battery = C.metric(shadow, 'batt', selected);
@@ -80,13 +87,15 @@
     text('gateway-status', `กล่องยา: ${gateway === true ? 'เชื่อม NETPIE' : gateway === false ? 'ออฟไลน์' : 'ยังยืนยันไม่ได้'}`);
     const boxState = shadow.box_state;
     text('state-title', stateNames[boxState] || 'ยังไม่มีสถานะกล่องยา');
-    text('state-description', (demo ? 'สถานการณ์จำลอง · ' : gateway !== true ? 'สถานะที่บันทึกไว้ อาจไม่ใช่ปัจจุบัน · ' : '') + (shadow.alarm_node > 0 ? `เหตุจากกำไล #${shadow.alarm_node}` : 'สถานะที่กล่องรายงาน ไม่ใช่ผลประเมินสุขภาพ'));
+    const alarmNodes = C.alarmNodes(shadow);
+    text('state-description', (demo ? 'สถานการณ์จำลอง · ' : gateway !== true ? 'สถานะที่บันทึกไว้ อาจไม่ใช่ปัจจุบัน · ' : '') + (alarmNodes.length ? `เหตุจากกำไล ${alarmNodes.map(id => '#' + id).join(', ')}` : 'สถานะล่าสุดที่กล่องรายงาน'));
     $('state-banner').className = 'status-banner' + (['fall_alarm', 'sos', 'storage_warn', 'pill_escalate'].includes(boxState) ? ' alert' : '');
     $('clear-alarm').disabled = !!pendingAlarm || gateway !== true || !['fall_alarm', 'sos'].includes(boxState);
     text('clear-alarm', pendingAlarm ? 'ส่งแล้ว · รอยืนยันจากกล่อง' : 'รับเหตุ / เคลียร์ alarm');
     text('temp', valueText(C.numeric(shadow.temp, -40, 125)));
     text('hum', valueText(C.numeric(shadow.hum, 0, 100)));
     text('lid', shadow.lid_open === true ? 'เปิดอยู่' : shadow.lid_open === false ? 'ปิดอยู่' : 'ไม่มีข้อมูล');
+    text('locked', shadow.box_locked === true ? 'ล็อก' : shadow.box_locked === false ? 'ปลดล็อก' : 'ไม่มีข้อมูล');
     text('person', shadow.person === true ? 'พบคน' : shadow.person === false ? 'ไม่พบคน' : 'ไม่มีข้อมูล');
     text('queue', C.numeric(shadow.queue, 0) === null ? 'ไม่มีข้อมูล' : `${shadow.queue} รายการ`);
     text('box-freshness', 'เป็นค่าล่าสุดใน Shadow; ไม่มีเวลาวัดแยกสำหรับเซนเซอร์กล่อง');
@@ -101,6 +110,7 @@
     $('edit-schedule').disabled = !demo && !lastRead;
     text('updated-at', lastRead ? `${demo ? 'ข้อมูลจำลอง' : 'อ่าน Shadow'} ล่าสุด ${clockFormat.format(lastRead)}` : 'ยังไม่ได้อ่านข้อมูล');
     drawChart(); renderEvents();
+    text('event-source', demo ? 'เหตุการณ์จำลองสำหรับทดลองหน้าจอ' : 'เหตุการณ์จริงเก็บทาง MQTT สำหรับรุ่นปัจจุบัน ดูหลักฐานจาก log ของรอบทดสอบ');
   }
   function drawChart() {
     const samples = history.get(selected) || [];
@@ -148,9 +158,9 @@
   function demoStart() {
     generation++; clearTimeout(timer); busy = false; mode = 'demo'; resetData(); showNotice('');
     const now = Date.now(), sec = Math.floor(now / 1000);
-    shadow = { nodes: [1, 2], hr_1: 78, spo2_1: 97, batt_1: 64, node_online_1: true, node_last_seen_1: sec, hr_2: 82, spo2_2: 98, batt_2: 88, node_online_2: true, node_last_seen_2: sec, temp: 28.5, hum: 62, lid_open: false, person: false, box_state: 'idle', alarm_node: 0, next_pill: '12:00', last_pill_taken: sec - 3600, queue: 0, schedule: ['08:00', '12:00', '19:00'] };
+    shadow = C.shadowData({ box_nodes: [1, 2, 3], node1_hr: 78, node1_spo2: 97, node1_online: true, node1_state: 0, node2_online: true, node2_state: 0, node3_online: true, node3_state: 0, box_temp: 28.5, box_hum: 62, box_lid_open: false, box_locked: true, box_person: false, box_state: 'idle', box_alarm_nodes: [], box_schedule: ['08:00', '12:00', '19:00'] });
     gateway = true; lastRead = now;
-    for (const n of [1, 2]) history.set(n, Array.from({ length: 26 }, (_, i) => ({ t: now - (25 - i) * 15000, value: Math.round(77 + n * 2 + Math.sin(i * .7) * 5 + Math.sin(i * 1.8) * 2) })));
+    for (const n of [1]) history.set(n, Array.from({ length: 26 }, (_, i) => ({ t: now - (25 - i) * 15000, value: Math.round(77 + n * 2 + Math.sin(i * .7) * 5 + Math.sin(i * 1.8) * 2) })));
     log.add({ ev: 'pill_taken', id: 1, node: 0, ts: sec - 3600, d: { slot: '08:00', late_min: 0 } }, now);
     log.add({ ev: 'low_battery', id: 2, node: 1, ts: sec - 2400, d: { batt: 19 } }, now);
     log.add({ ev: 'fall_acknowledged', id: 3, node: 1, ts: sec - 1200, d: { by: 'button', after_s: 20 } }, now);
@@ -160,8 +170,7 @@
   async function tick() {
     if (busy) return;
     if (mode === 'demo') {
-      demoTick++; shadow.hr_1 = Math.round(78 + Math.sin(demoTick * .8) * 4); shadow.hr_2 = Math.round(82 + Math.cos(demoTick * .6) * 3);
-      shadow.node_last_seen_1 = shadow.node_last_seen_2 = Math.floor(Date.now() / 1000);
+      demoTick++; shadow.hr_1 = Math.round(78 + Math.sin(demoTick * .8) * 4);
       lastRead = Date.now(); addSamples(lastRead); render(); scheduleNext(); return;
     }
     const current = generation; busy = true; $('refresh').disabled = true;
@@ -169,7 +178,7 @@
       const data = await api('snapshot'); if (current !== generation) return;
       if (gateway === null) showNotice('');
       accept(data);
-      if (pendingAlarm && Date.now() - pendingAlarm.at > 45000) { pendingAlarm = null; showNotice('ยังไม่ได้รับ event ยืนยันการรับเหตุจากกล่อง กรุณาตรวจอุปกรณ์; ไม่ได้ส่งคำสั่งซ้ำอัตโนมัติ'); render(); }
+      if (pendingAlarm && Date.now() - pendingAlarm.at > 45000) { pendingAlarm = null; showNotice('ยังอ่านสถานะเคลียร์ alarm จากกล่องไม่ได้ กรุณาตรวจอุปกรณ์ก่อนลองใหม่'); render(); }
     } catch (error) {
       if (current === generation) { gateway = null; addSamples(Date.now()); showNotice(`อ่าน NETPIE ไม่สำเร็จ: ${error.message}`); render(); }
     } finally { if (current === generation) { busy = false; $('refresh').disabled = false; scheduleNext(); } }
@@ -218,10 +227,15 @@
   $('clear-alarm').addEventListener('click', async () => {
     if (!confirm('รับเหตุและส่งคำสั่งหยุด alarm ที่กล่องยา?')) return;
     const current = generation;
-    pendingAlarm = { at: Date.now(), node: shadow.alarm_node }; render();
+    pendingAlarm = { at: Date.now(), node: C.alarmNodes(shadow)[0], accepted: false }; render();
     try {
-      if (mode === 'demo') { shadow.box_state = 'idle'; shadow.alarm_node = 0; pendingAlarm = null; showNotice('เคลียร์ alarm ในข้อมูลจำลองแล้ว'); }
-      else { await api('command', { cmd: 'clear_alarm' }); if (current !== generation) return; showNotice('NETPIE รับคำสั่งแล้ว · รอ event ยืนยันจากกล่อง ไม่ได้หมายความว่าเสียงหรือไฟหยุดแล้ว'); }
+      if (mode === 'demo') { shadow.box_state = 'idle'; shadow.box_alarm_nodes = []; pendingAlarm = null; showNotice('เคลียร์ alarm ในข้อมูลจำลองแล้ว'); }
+      else {
+        await api('command', { cmd: 'clear_alarm' }); if (current !== generation) return;
+        pendingAlarm.accepted = true;
+        showNotice('NETPIE รับคำสั่งแล้ว กำลังอ่านสถานะ alarm กลับจากกล่อง');
+        const result = await api('snapshot'); if (current !== generation) return; accept(result);
+      }
     } catch (error) { if (current === generation) { pendingAlarm = null; showNotice(`ยังยืนยันการส่งไม่ได้: ${error.message} · ตรวจกล่องก่อนส่งอีกครั้ง`); } }
     if (current === generation) render();
   });
