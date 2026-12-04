@@ -18,6 +18,9 @@ bool imu_window_ready();
 // รูปแบบ: [accX, accY, accZ, gyrX, gyrY, gyrZ] x 100 sample
 void imu_copy_window(float *out);
 
+// sample ล่าสุด 1 ชุด (ใช้ใส่ใน STATUS) out ต้องมีขนาด IMU_AXES — คืน false ถ้ายังไม่มี sample
+bool imu_latest(float *out);
+
 // สั่ง MPU6050 เข้า sleep (~5 µA) ก่อนกำไล deep sleep — ตื่นใหม่ด้วย imu_begin()
 void imu_sleep();
 

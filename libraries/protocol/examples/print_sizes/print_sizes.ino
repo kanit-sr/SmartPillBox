@@ -3,8 +3,8 @@
 
 void setup() {
   Serial.begin(115200);
-  Serial.printf("STATUS=%u FALL_CONFIRMED=%u FALL_CANCELLED=%u SOS=%u POWER_OFF=%u ACK=%u\n",
-                sizeof(StatusPacket), sizeof(FallConfirmedPacket), sizeof(FallCancelledPacket),
+  Serial.printf("HEADER=%u STATUS=%u FALL_CONFIRMED=%u FALL_CANCELLED=%u SOS=%u POWER_OFF=%u ACK=%u\n",
+                sizeof(PacketHeader), sizeof(StatusPacket), sizeof(FallConfirmedPacket), sizeof(FallCancelledPacket),
                 sizeof(SosPacket), sizeof(PowerOffPacket), sizeof(AckPacket));
 }
 

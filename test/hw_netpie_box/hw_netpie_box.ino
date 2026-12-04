@@ -90,11 +90,11 @@ void loop() {
   JsonObject d = doc["data"].to<JsonObject>();
   float t = dht.readTemperature();
   float h = dht.readHumidity();
-  if (!isnan(t)) d["temp"] = round(t * 10) / 10.0;
-  if (!isnan(h)) d["hum"] = round(h);
+  if (!isnan(t)) d["box_temp"] = round(t * 10) / 10.0;
+  if (!isnan(h)) d["box_hum"] = round(h);
   float dist = readDistanceCm();
-  d["lid_open"] = digitalRead(PIN_REED) == HIGH;  // ไม่มีแม่เหล็ก = ฝาเปิด
-  d["person"] = dist > 0 && dist < PERSON_CM;
+  d["box_lid_open"] = digitalRead(PIN_REED) == HIGH;  // ไม่มีแม่เหล็ก = ฝาเปิด
+  d["box_person"] = dist > 0 && dist < PERSON_CM;
   d["box_state"] = "idle";
 
   char buf[256];

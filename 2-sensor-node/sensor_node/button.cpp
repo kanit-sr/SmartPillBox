@@ -91,5 +91,9 @@ void button_enable_wakeup() {
   // (ถ้าสายยาว/มีสัญญาณรบกวนจนตื่นเอง ให้ใส่ R pull-up 10k ภายนอกเพิ่ม)
   gpio_pullup_en((gpio_num_t)PIN_BUTTON);
   gpio_pulldown_dis((gpio_num_t)PIN_BUTTON);
+#if ESP_ARDUINO_VERSION_MAJOR >= 4  // core 4.x (IDF 6) เปลี่ยนชื่อฟังก์ชัน
+  esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown(1ULL << PIN_BUTTON, ESP_GPIO_WAKEUP_GPIO_LOW);
+#else
   esp_deep_sleep_enable_gpio_wakeup(1ULL << PIN_BUTTON, ESP_GPIO_WAKEUP_GPIO_LOW);
+#endif
 }

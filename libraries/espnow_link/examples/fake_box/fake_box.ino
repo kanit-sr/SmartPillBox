@@ -5,12 +5,14 @@
 #include "espnow_link.h"
 
 void onPacket(uint8_t type, const uint8_t* data, int len, bool isDup) {
-  if (type == STATUS) {
+  const PacketHeader* h = (const PacketHeader*)data;
+  if (type == PKT_STATUS) {
     const StatusPacket* s = (const StatusPacket*)data;
-    Serial.printf("STATUS seq=%u hr=%u spo2=%u batt=%u%% %s\n",
-                  s->hdr.seq, s->hr, s->spo2, s->batt_pct, isDup ? "(dup)" : "");
+    Serial.printf("node=%u STATUS seq=%u hr=%u spo2=%u batt=%u%% flags=0x%02X acc=%d,%d,%dmg %s\n",
+                  h->node_id, s->hdr.seq, s->hr, s->spo2, s->batt_pct, s->flags,
+                  s->imu.acc_x, s->imu.acc_y, s->imu.acc_z, isDup ? "(dup)" : "");
   } else {
-    Serial.printf("type=%u len=%d %s\n", type, len, isDup ? "(dup)" : "");
+    Serial.printf("node=%u type=%u len=%d %s\n", h->node_id, type, len, isDup ? "(dup)" : "");
   }
 }
 

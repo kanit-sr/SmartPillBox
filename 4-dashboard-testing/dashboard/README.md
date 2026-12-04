@@ -7,8 +7,8 @@
 - หน้าตั้งตารางยา (เขียนลง shadow)
 - ปุ่มเคลียร์ alarm
 
-// อ่านค่าชีพจรในช่อง VALUE ของ widget (field แยกต่อ node: hr_1, hr_2, ...)
-#["pillbox"]["shadow"]["hr_1"]
+// อ่านค่าชีพจรในช่อง VALUE ของ widget (field แยกต่อ node: node1_hr, ... ดูชื่อทั้งหมดใน netpie-schema.md)
+#["pillbox"]["shadow"]["node1_hr"]
 
 // Action ของปุ่มเคลียร์ alarm
 #["pillbox"].publishMsg(
@@ -18,6 +18,6 @@
 
 // เขียนตารางยา
 #["pillbox"].writeShadow(
-  "schedule",
+  "box_schedule",
   ["08:00", "12:00", "19:00"]
 );
