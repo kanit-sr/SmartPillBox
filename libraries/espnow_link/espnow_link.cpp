@@ -152,6 +152,8 @@ bool linkSend(uint8_t type, void* pkt, size_t len, uint8_t tries, bool sameSeq) 
   h->ver = PROTO_VER;
   h->type = type;
   h->seq = mySeq;
+  if (h->node_id == 0) h->node_id = 1;  // ผู้ส่งไม่ได้ตั้ง node_id → ถือเป็นกำไลจริง (node 1)
+  ackWaitNode = h->node_id;
 
   for (uint8_t i = 0; i < tries; i++) {
     if (sendOnce((uint8_t*)pkt, len, mySeq)) {

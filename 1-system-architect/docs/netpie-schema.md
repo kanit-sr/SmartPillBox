@@ -177,7 +177,7 @@ body: `{"to": LINE_TO, "messages": [{"type": "text", "text": "..."}]}`
 |---|---|
 | fall_confirmed | ⚠️ มีคนล้ม (กำไล #1) เวลา 08:03 ชีพจร 110 SpO2 95% กรุณาตรวจสอบด่วน |
 | sos | 🆘 มีการกดขอความช่วยเหลือ (SOS) จากกำไล #1 เวลา 08:03 |
-| alarm ล้มครบ 10 นาที | ⚠️ ยังไม่มีคนรับเหตุล้ม (ผ่านไป 10 นาที) |
+| fall_unanswered (alarm ล้มครบ 10 นาที) | ⚠️ ยังไม่มีคนรับเหตุล้ม (ผ่านไป 10 นาที) |
 | fall_acknowledged | ✅ มีคนรับเหตุแล้ว เวลา 08:07 |
 | pill_missed | 💊 ยังไม่ได้กินยามื้อ 08:00 (เลยมา 30 นาที) |
 | low_battery | 🔋 แบตกำไล #1 เหลือ 18% กรุณาชาร์จ |
@@ -186,5 +186,7 @@ body: `{"to": LINE_TO, "messages": [{"type": "text", "text": "..."}]}`
 
 - ไม่ส่ง LINE: pill_taken, fall_cancelled, node_power_off, emergency_unlock (ดูใน dashboard พอ)
 - ถ้าเน็ตหลุดแล้วส่งตามทีหลัง ต่อท้ายว่า "(ส่งช้า เกิดเมื่อ 08:03)"
+- `LINE_TO` ว่าง → ใช้ `POST /v2/bot/message/broadcast` ส่งถึงทุกคนที่แอด LINE OA (ไม่ต้องหา userId)
+- ทุกข้อความมี header `X-Line-Retry-Key` (จาก ts+id ของ event) → retry แล้วญาติไม่ได้ข้อความซ้ำ
 - LINE Notify ปิดไปแล้ว ต้องใช้ Messaging API เท่านั้น และแพ็กเกจฟรีจำกัดจำนวนข้อความต่อเดือน ระวังตอนเทสซ้ำๆ
 

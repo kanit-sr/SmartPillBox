@@ -46,6 +46,7 @@ enum NodeState : uint8_t {
 #define SOS_HOLD          3000UL    // 3 วิ
 #define POWER_OFF_HOLD    10000UL   // 10 วิ
 #define ACK_TIMEOUT       200UL     // 200 ms
+#define MAX_NODES         8         // ขนาดตาราง node ในกล่อง (ไม่ใช่ช่วงของ id, id ใช้ได้ 1–254)
 
 // ---------- bit ของ flags (ใน STATUS) ----------
 // กล่องใช้เลือกว่าจะส่ง field ไหนขึ้น cloud (node จำลองที่ไม่มี sensor ส่ง flags = 0)
@@ -117,6 +118,12 @@ struct __attribute__((packed)) SosPacket {
 struct __attribute__((packed)) PowerOffPacket {
   PacketHeader hdr;
   uint8_t  batt_pct;
+};
+
+struct __attribute__((packed)) MotionPacket {
+  PacketHeader hdr;
+  int16_t  ax, ay, az;  // ความเร่ง หน่วย mg (1000 = 1g)
+  int16_t  gx, gy, gz;  // การหมุน หน่วย deg/s
 };
 
 struct __attribute__((packed)) AckPacket {

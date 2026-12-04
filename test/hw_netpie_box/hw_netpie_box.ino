@@ -1,10 +1,16 @@
-// เดโมกล่องยา (ESP32 DevKit) ส่งค่าเซนเซอร์จริงขึ้น NETPIE shadow ของ pillbox ทุก 5 วิ
+// เดโมกล่องยา (ESP32 DevKit) ส่งค่าเซนเซอร์จริงขึ้น NETPIE shadow ของ pillbox ทุก 1 วิ
+// รวมค่าจากกำไล (test/hw_band_espnow) ที่ส่งมาทาง ESP-NOW: hr_1, spo2_1, acc_*_1, gyro_*_1
+// FALL_CONFIRMED / SOS จากกำไล = box_state fall_alarm / sos, ไฟแดง + buzzer ดังเป็นจังหวะ
 // copy secrets.example.h เป็น secrets.h แล้วใส่ Wi-Fi + NETPIE (secrets.h ไม่ขึ้น git)
-// ปุ่มเคลียร์บน dashboard (@msg/spb/cmd clear_alarm) = buzzer บี๊บ + ไฟเขียว 1 วิ
+// คำสั่งจาก dashboard (@msg/spb/cmd):
+//   clear_alarm = หยุด alarm, บี๊บ + ไฟเขียว 1 วิ, แจ้งกำไลด้วย CMD_FALL_CLEARED
+//   pill_remind = ฝากคำสั่งสั่นเตือนยาไปกับ ACK ถัดไปของกำไล (พิมพ์ p ใน Serial ก็ได้)
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
 #include <DHT.h>
+#include "protocol.h"
+#include "espnow_link.h"
 #include "secrets.h"
 
 #define PIN_REED    4
@@ -12,12 +18,49 @@
 #define PIN_TRIG    5
 #define PIN_ECHO    18
 #define PIN_DHT     19
+#define PIN_LED_R   21
 #define PIN_LED_G   22
 #define PERSON_CM   50  // ใกล้กว่านี้ = มีคนหน้ากล่อง
 
 DHT dht(PIN_DHT, DHT11);
 WiFiClient net;
 PubSubClient mqtt(net);
+
+// ค่าล่าสุดจากกำไล (เขียนจาก linkLoop อ่านตอน publish)
+MotionPacket band = {};
+uint8_t bandHr = 0, bandSpo2 = 0;
+unsigned long bandLastSeen = 0;
+bool haveMotion = false;
+
+// alarm จากกำไล: "" = ไม่มี, "fall_alarm", "sos"
+String alarmState = "";
+String pendingEvent = "";  // ส่งขึ้น last_event รอบ publish ถัดไป
+
+void raiseAlarm(const char* state, const char* ev, uint8_t hr, uint8_t spo2) {
+  bandHr = hr;
+  bandSpo2 = spo2;
+  if (alarmState == state) return;
+  alarmState = state;
+  pendingEvent = ev;
+  Serial.printf("[band] %s hr=%u spo2=%u\n", ev, hr, spo2);
+}
+
+void onBandPacket(uint8_t type, const uint8_t* data, int len, bool isDup) {
+  bandLastSeen = millis();
+  if (type == MOTION && len >= (int)sizeof(MotionPacket)) {
+    memcpy(&band, data, sizeof(MotionPacket));
+    haveMotion = true;
+  } else if (type == STATUS && len >= (int)sizeof(StatusPacket)) {
+    bandHr = ((const StatusPacket*)data)->hr;
+    bandSpo2 = ((const StatusPacket*)data)->spo2;
+  } else if (type == FALL_CONFIRMED && !isDup && len >= (int)sizeof(FallConfirmedPacket)) {
+    const FallConfirmedPacket* p = (const FallConfirmedPacket*)data;
+    raiseAlarm("fall_alarm", "fall_confirmed", p->hr, p->spo2);
+  } else if (type == SOS && !isDup && len >= (int)sizeof(SosPacket)) {
+    const SosPacket* p = (const SosPacket*)data;
+    raiseAlarm("sos", "sos", p->hr, p->spo2);
+  }
+}
 
 float readDistanceCm() {
   digitalWrite(PIN_TRIG, LOW);
@@ -34,12 +77,21 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
   if (deserializeJson(doc, payload, len)) return;
   if (String(topic) == "@msg/spb/cmd" && doc["cmd"] == "clear_alarm") {
     Serial.println("[netpie] ได้คำสั่ง clear_alarm");
+    if (alarmState.length()) {
+      alarmState = "";
+      pendingEvent = "fall_acknowledged";
+      linkSetAckCmd(CMD_FALL_CLEARED);
+    }
+    digitalWrite(PIN_LED_R, LOW);
     digitalWrite(PIN_LED_G, HIGH);
     digitalWrite(PIN_BUZZER, HIGH);
     delay(200);
     digitalWrite(PIN_BUZZER, LOW);
     delay(800);
     digitalWrite(PIN_LED_G, LOW);
+  } else if (String(topic) == "@msg/spb/cmd" && doc["cmd"] == "pill_remind") {
+    Serial.println("[netpie] ได้คำสั่ง pill_remind");
+    linkSetAckCmd(CMD_PILL_REMIND);
   }
 }
 
@@ -70,20 +122,32 @@ void setup() {
   pinMode(PIN_BUZZER, OUTPUT);
   pinMode(PIN_TRIG, OUTPUT);
   pinMode(PIN_ECHO, INPUT);
+  pinMode(PIN_LED_R, OUTPUT);
   pinMode(PIN_LED_G, OUTPUT);
   dht.begin();
   WiFi.mode(WIFI_STA);
   mqtt.setServer("mqtt.netpie.io", 1883);
   mqtt.setCallback(onMessage);
   mqtt.setBufferSize(512);
+  connectAll();  // ต่อ Wi-Fi ก่อน ESP-NOW จะได้อยู่ channel เดียวกับ router (กำไล scan หาเอง)
+  linkBegin(nullptr);
+  linkOnReceive(onBandPacket);
+  Serial.printf("[espnow] รอกำไลที่ channel %u\n", linkChannel());
 }
 
 void loop() {
   connectAll();
   mqtt.loop();
+  linkLoop();
+  if (Serial.available() && Serial.read() == 'p') linkSetAckCmd(CMD_PILL_REMIND);
+
+  // alarm: ไฟแดงกะพริบ + buzzer ดังเป็นจังหวะ จนกว่าจะเคลียร์จาก dashboard
+  bool on = alarmState.length() && (millis() / 500) % 2;
+  digitalWrite(PIN_LED_R, on);
+  digitalWrite(PIN_BUZZER, on);
 
   static unsigned long last = 0;
-  if (millis() - last < 5000) return;
+  if (millis() - last < 1000) return;
   last = millis();
 
   JsonDocument doc;
@@ -97,7 +161,7 @@ void loop() {
   d["box_person"] = dist > 0 && dist < PERSON_CM;
   d["box_state"] = "idle";
 
-  char buf[256];
+  char buf[480];
   size_t n = serializeJson(doc, buf);
   bool ok = mqtt.publish("@shadow/data/update", buf, n);
   Serial.printf("%s %s\n", ok ? "sent" : "FAILED", buf);

@@ -3,6 +3,7 @@
 #include "protocol.h"
 #include <Arduino.h>
 #include <esp_sleep.h>
+#include <esp_idf_version.h>
 #include <driver/gpio.h>
 #include <soc/soc_caps.h>
 
