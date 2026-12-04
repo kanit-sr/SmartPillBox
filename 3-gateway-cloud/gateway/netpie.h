@@ -1,7 +1,7 @@
 // netpie.h — กล่องยา ↔ NETPIE2020 (MQTT over TLS) + LINE
 // spec: 1-system-architect/docs/netpie-schema.md, state-diagram.md หัวข้อ 0
 //
-// netpie_task (priority 2): MQTT port 1884 (TLS), publish shadow / event, รับคำสั่ง, store_forward, NTP
+// netpie_task (priority 2): MQTT port 8883 (TLS), publish shadow / event, รับคำสั่ง, store_forward, NTP
 // LINE_task   (priority 1): ส่ง LINE ทีละข้อความจาก line_queue ส่งไม่ได้ค้างไว้ส่งใหม่
 // ฟังก์ชันข้างล่างเรียกจาก link_task / box_task ได้ (ใช้ queue / mutex) และคืนค่าทันที
 #pragma once

@@ -9,8 +9,8 @@
 #define NETPIE_CLIENT_ID ""
 #define NETPIE_TOKEN     ""
 #define NETPIE_SECRET    ""
-// root CA ของ mqtt.netpie.io:1884 (PEM) สำหรับ setCACert — เว้นว่าง = TLS แบบไม่ตรวจ server (setInsecure)
-// ดึงเอง: openssl s_client -connect mqtt.netpie.io:1884 -showcerts แล้ว copy cert ตัวสุดท้าย (root) มาใส่
+// root CA ของ mqtt.netpie.io:8883 (PEM) สำหรับ setCACert — เว้นว่าง = TLS แบบไม่ตรวจ server (setInsecure)
+// ดึงเอง: openssl s_client -connect mqtt.netpie.io:8883 -showcerts แล้ว copy cert ตัวสุดท้าย (root) มาใส่
 #define NETPIE_CA_CERT   ""
 // ตัวอย่างรูปแบบ (แต่ละบรรทัดของ PEM เป็น string ต่อกัน ปิดท้ายด้วย \n):
 //   #define NETPIE_CA_CERT "-----BEGIN CERTIFICATE-----\n" "MIIF...\n" "-----END CERTIFICATE-----\n"

@@ -11,7 +11,7 @@
 
 // ---------- ค่าตั้ง ----------
 #define NETPIE_HOST        "mqtt.netpie.io"
-#define NETPIE_PORT        1884        // mqtts (MQTT over TLS) — 1883 ใช้ตอนดีบักเท่านั้น (E5)
+#define NETPIE_PORT        8883       // mqtts (MQTT over TLS) — 1883 ใช้ตอนดีบักเท่านั้น (E5)
 #define TOPIC_EVENT        "@msg/spb/event"
 #define TOPIC_CMD          "@msg/spb/cmd"
 #define TOPIC_SHADOW_UPD   "@shadow/data/update"
@@ -352,7 +352,7 @@ static bool connectMqtt() {
   mqtt.subscribe(TOPIC_SHADOW_CHG);
   mqtt.subscribe("@private/#");
   mqtt.publish(TOPIC_SHADOW_GET, "");  // ตารางยา + node เดิม + alarm ค้าง (สำคัญตอนบูต)
-  Serial.println("[netpie] ต่อ NETPIE (TLS 1884) แล้ว");
+  Serial.println("[netpie] ต่อ NETPIE (TLS 8883) แล้ว");
   return true;
 }
 

@@ -26,11 +26,11 @@ DHT dht(PIN_DHT, DHT11);
 WiFiClient net;
 PubSubClient mqtt(net);
 
-// ค่าล่าสุดจากกำไล (เขียนจาก linkLoop อ่านตอน publish)
-MotionPacket band = {};
+// ค่าล่าสุดจากกำไล (เขียนจาก linkLoop อ่านตอน publish) — protocol v2: IMU มากับ STATUS
+ImuSample bandImu = {};
 uint8_t bandHr = 0, bandSpo2 = 0;
 unsigned long bandLastSeen = 0;
-bool haveMotion = false;
+bool haveStatus = false;
 
 // alarm จากกำไล: "" = ไม่มี, "fall_alarm", "sos"
 String alarmState = "";
@@ -47,16 +47,18 @@ void raiseAlarm(const char* state, const char* ev, uint8_t hr, uint8_t spo2) {
 
 void onBandPacket(uint8_t type, const uint8_t* data, int len, bool isDup) {
   bandLastSeen = millis();
-  if (type == MOTION && len >= (int)sizeof(MotionPacket)) {
-    memcpy(&band, data, sizeof(MotionPacket));
-    haveMotion = true;
-  } else if (type == STATUS && len >= (int)sizeof(StatusPacket)) {
-    bandHr = ((const StatusPacket*)data)->hr;
-    bandSpo2 = ((const StatusPacket*)data)->spo2;
-  } else if (type == FALL_CONFIRMED && !isDup && len >= (int)sizeof(FallConfirmedPacket)) {
+  if (type == PKT_STATUS && len >= (int)sizeof(StatusPacket)) {
+    const StatusPacket* p = (const StatusPacket*)data;
+    bandHr = p->hr;
+    bandSpo2 = p->spo2;
+    bandImu = p->imu;
+    haveStatus = true;
+    Serial.printf("[band] STATUS hr=%u spo2=%u acc=%d,%d,%dmg\n", p->hr, p->spo2, p->imu.acc_x, p->imu.acc_y,
+                  p->imu.acc_z);
+  } else if (type == PKT_FALL_CONFIRMED && !isDup && len >= (int)sizeof(FallConfirmedPacket)) {
     const FallConfirmedPacket* p = (const FallConfirmedPacket*)data;
     raiseAlarm("fall_alarm", "fall_confirmed", p->hr, p->spo2);
-  } else if (type == SOS && !isDup && len >= (int)sizeof(SosPacket)) {
+  } else if (type == PKT_SOS && !isDup && len >= (int)sizeof(SosPacket)) {
     const SosPacket* p = (const SosPacket*)data;
     raiseAlarm("sos", "sos", p->hr, p->spo2);
   }
@@ -159,7 +161,25 @@ void loop() {
   float dist = readDistanceCm();
   d["box_lid_open"] = digitalRead(PIN_REED) == HIGH;  // ไม่มีแม่เหล็ก = ฝาเปิด
   d["box_person"] = dist > 0 && dist < PERSON_CM;
-  d["box_state"] = "idle";
+  d["box_state"] = alarmState.length() ? alarmState : "idle";
+  if (pendingEvent.length()) {
+    d["last_event"] = pendingEvent;
+    pendingEvent = "";
+  }
+
+  // ค่าจากกำไล node 1 (schema แบบ hr_1)
+  bool bandOnline = haveStatus && millis() - bandLastSeen < 15000;
+  d["online_1"] = bandOnline;
+  if (bandOnline) {
+    d["hr_1"] = bandHr;
+    d["spo2_1"] = bandSpo2;
+    d["acc_x_1"] = bandImu.acc_x / 1000.0;
+    d["acc_y_1"] = bandImu.acc_y / 1000.0;
+    d["acc_z_1"] = bandImu.acc_z / 1000.0;
+    d["gyro_x_1"] = bandImu.gyro_x / 10.0;
+    d["gyro_y_1"] = bandImu.gyro_y / 10.0;
+    d["gyro_z_1"] = bandImu.gyro_z / 10.0;
+  }
 
   char buf[480];
   size_t n = serializeJson(doc, buf);

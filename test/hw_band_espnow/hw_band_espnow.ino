@@ -1,10 +1,10 @@
 // เดโมกำไล (XIAO ESP32-C3) ส่งค่าเซนเซอร์จริงผ่าน ESP-NOW ไปกล่อง (คู่กับ test/hw_netpie_box)
-// MOTION (MPU6050) ทุก 0.5 วิ, STATUS (MAX30102) ทุก 5 วิ, ได้ CMD_PILL_REMIND = มอเตอร์สั่น
+// protocol v2: STATUS ทุก 2 วิ (hr จาก MAX30102 + IMU ล่าสุดจาก MPU6050 ใน StatusPacket.imu), ได้ CMD_PILL_REMIND = มอเตอร์สั่น
 // MOCK_SENSORS 1 = ไม่อ่านเซนเซอร์ ส่งชีพจร/acc จำลองแทน (เทสเส้นทาง กำไล→กล่อง→NETPIE)
 //   เลือกสถานการณ์โดยพิมพ์ใน Serial (COM4):
 //     n = ปกติ นั่งนิ่ง   w = เดิน   h = ชีพจรสูง
 //     f = ล้ม (ส่ง FALL_CONFIRMED แล้วนอนนิ่ง)   s = SOS (หรือกดปุ่มกำไล)
-#define MOCK_SENSORS 1
+#define MOCK_SENSORS 0
 
 #include <WiFi.h>
 #include <Wire.h>
@@ -91,14 +91,14 @@ void sendEvent(char ev) {
     p.conf = 91;
     p.age_ms = millis() - fallAt;
     p.batt_pct = 100;
-    ok = linkSend(FALL_CONFIRMED, &p, sizeof(p), 10);
+    ok = linkSend(PKT_FALL_CONFIRMED, &p, sizeof(p), 10);
   } else {
     SosPacket p = {};
     p.hr = hr;
     p.spo2 = 96;
     p.age_ms = 0;
     p.batt_pct = 100;
-    ok = linkSend(SOS, &p, sizeof(p), 10);
+    ok = linkSend(PKT_SOS, &p, sizeof(p), 10);
   }
   Serial.printf("%s hr=%u ack=%s\n", ev == 'f' ? "FALL_CONFIRMED" : "SOS", hr, ok ? "yes" : "no");
 }
@@ -148,6 +148,8 @@ void loop() {
   }
 #endif
 
+  // protocol v2 ไม่มี MOTION แล้ว: ค่า IMU ล่าสุดส่งไปกับ STATUS (StatusPacket.imu)
+  static ImuSample imu = {};
   static unsigned long lastMotion = 0;
   if (mpuOk && millis() - lastMotion >= 500) {
     lastMotion = millis();
@@ -185,20 +187,16 @@ void loop() {
 #else
     mpuRead(v);
 #endif
-    MotionPacket m = {};
-    m.ax = (int32_t)v[0] * 1000 / 16384;
-    m.ay = (int32_t)v[1] * 1000 / 16384;
-    m.az = (int32_t)v[2] * 1000 / 16384;
-    m.gx = v[4] / 131;
-    m.gy = v[5] / 131;
-    m.gz = v[6] / 131;
-    bool ok = linkSend(MOTION, &m, sizeof(m), 1);
-    Serial.printf("MOTION acc=%d,%d,%dmg gyro=%d,%d,%d ack=%s ch=%u\n",
-                  m.ax, m.ay, m.az, m.gx, m.gy, m.gz, ok ? "yes" : "no", linkChannel());
+    imu.acc_x = (int32_t)v[0] * 1000 / 16384;  // mg (±2g range)
+    imu.acc_y = (int32_t)v[1] * 1000 / 16384;
+    imu.acc_z = (int32_t)v[2] * 1000 / 16384;
+    imu.gyro_x = (int32_t)v[4] * 10 / 131;      // 0.1 °/s (±250 °/s range)
+    imu.gyro_y = (int32_t)v[5] * 10 / 131;
+    imu.gyro_z = (int32_t)v[6] * 10 / 131;
   }
 
   static unsigned long lastStatus = 0;
-  if (millis() - lastStatus >= 5000) {
+  if (millis() - lastStatus >= 2000) {
     lastStatus = millis();
     bool finger = lastIr > 50000;
     StatusPacket p = {};
@@ -211,8 +209,10 @@ void loop() {
     p.batt_pct = 100;
     p.batt_mv = 0;
     p.flags = (maxOk ? FLAG_MAX30102_OK : 0) | (mpuOk ? FLAG_MPU6050_OK : 0);
-    bool ok = linkSend(STATUS, &p, sizeof(p), 1);
-    Serial.printf("STATUS hr=%u ack=%s\n", p.hr, ok ? "yes" : "no");
+    p.imu = imu;
+    bool ok = linkSend(PKT_STATUS, &p, sizeof(p), 1);
+    Serial.printf("STATUS hr=%u ir=%ld acc=%d,%d,%dmg ack=%s ch=%u\n", p.hr, lastIr, imu.acc_x, imu.acc_y,
+                  imu.acc_z, ok ? "yes" : "no", linkChannel());
     if (ok && (linkLastCmd() & CMD_FALL_CLEARED)) {
       Serial.println("-> alarm ถูกเคลียร์จาก dashboard");
       scenario = 'n';
