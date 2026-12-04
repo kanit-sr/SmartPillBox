@@ -8,7 +8,16 @@
   python3 mock_box.py --fall   # จำลองล้ม (box_state = fall_alarm + event fall_confirmed)
 ห้ามรันพร้อมกล่องจริงที่ใช้ Client ID เดียวกัน
 """
-import json, os, random, sys, time
+import json
+import os
+import random
+import sys
+import time
+from pathlib import Path
+
+if "--preview" in sys.argv:
+    print((Path(__file__).resolve().parents[1] / "dashboard/mock-data.json").read_text(encoding="utf-8"))
+    raise SystemExit(0)
 import paho.mqtt.client as mqtt
 
 CID, TOKEN, SECRET = os.environ["NETPIE_CLIENT_ID"], os.environ["NETPIE_TOKEN"], os.environ.get("NETPIE_SECRET", "")
@@ -22,8 +31,7 @@ def shadow(data):
 def event(ev, d):
     state["id"] += 1
     ts = int(time.time())
-    c.publish("@msg/spb/event", json.dumps({"ev": ev, "ts": ts, "id": state["id"], "d": d}))
-    shadow({"last_ev": ev, "last_ev_ts": ts})
+    c.publish("@msg/spb/event", json.dumps({"ev": ev, "ts": ts, "id": state["id"], "node": 1, "d": d}))
     print("event", ev, d)
 
 
@@ -34,15 +42,20 @@ def on_connect(cl, userdata, flags, rc, *args):
 
 
 def on_message(cl, userdata, m):
-    msg = json.loads(m.payload or b"{}")
+    try:
+        msg = json.loads(m.payload or b"{}")
+    except (ValueError, UnicodeError):
+        return
+    if not isinstance(msg, dict):
+        return
     if m.topic == "@msg/spb/cmd" and msg.get("cmd") == "clear_alarm":
         print("ได้คำสั่ง clear_alarm")
         if state["fall_at"]:
             event("fall_acknowledged", {"by": "dashboard", "after_s": int(time.time() - state["fall_at"])})
             state["fall_at"] = None
-        shadow({"box_state": "idle"})
-    elif m.topic == "@shadow/data/updated" and "schedule" in msg.get("data", {}):
-        print("ตารางยาจาก dashboard:", msg["data"]["schedule"])
+        shadow({"box_state": "idle", "box_alarm_nodes": []})
+    elif m.topic == "@shadow/data/updated" and isinstance(msg.get("data"), dict) and "box_schedule" in msg["data"]:
+        print("ตารางยาจาก dashboard:", msg["data"]["box_schedule"])
 
 
 try:
@@ -51,19 +64,23 @@ except AttributeError:  # paho-mqtt 1.x
     c = mqtt.Client(client_id=CID)
 c.username_pw_set(TOKEN, SECRET)
 c.on_connect, c.on_message = on_connect, on_message
-c.connect("mqtt.netpie.io", 1883, 30)
+c.tls_set()
+c.connect("mqtt.netpie.io", 1884, 30)
 c.loop_start()
 time.sleep(2)
 
 if "--fall" in sys.argv:
     event("fall_confirmed", {"hr": 112, "spo2": 94, "conf": 91})
     state["fall_at"] = time.time()
-    shadow({"box_state": "fall_alarm"})
+    shadow({"box_state": "fall_alarm", "box_alarm_nodes": [1]})
 
 print("กำลังจำลองกล่องยา… (Ctrl+C เพื่อหยุด)")
 while True:
-    t = int(time.time())
-    shadow({"hr": random.randint(70, 85), "spo2": random.randint(95, 99), "batt": 64, "node_online": True,
-            "node_last_seen": t, "temp": round(29 + random.random(), 1), "hum": random.randint(58, 66),
-            "lid_open": False, "person": True, "next_pill": "19:00", "queue": 0})
+    shadow({"box_nodes": [1, 2, 3], "node1_hr": random.randint(70, 85), "node1_spo2": random.randint(95, 99),
+            "node1_online": True, "node1_state": 2 if state["fall_at"] else 0,
+            "node2_online": True, "node2_state": 0, "node3_online": True, "node3_state": 0,
+            "box_temp": round(29 + random.random(), 1), "box_hum": random.randint(58, 66),
+            "box_lid_open": False, "box_locked": True, "box_person": True,
+            "box_state": "fall_alarm" if state["fall_at"] else "idle",
+            "box_alarm_nodes": [1] if state["fall_at"] else []})
     time.sleep(5)

@@ -30,7 +30,7 @@ class ServerTests(unittest.TestCase):
 
     def setUp(self):
         server.SESSIONS.clear()
-        self.mock = patch.object(server, "netpie", side_effect=lambda creds, path, *args, **kwargs: {"data": {"hr_1": 80}} if path == "/shadow/data" else {"status": 1})
+        self.mock = patch.object(server, "netpie", side_effect=lambda creds, path, *args, **kwargs: {"data": {"node1_hr": 80}} if path == "/shadow/data" else {"status": 1})
         self.netpie = self.mock.start()
         self.addCleanup(self.mock.stop)
 
@@ -66,7 +66,7 @@ class ServerTests(unittest.TestCase):
         status, _, raw = self.request("GET", "/api/snapshot", cookie=cookie)
         self.assertEqual(status, 200)
         self.assertTrue(json.loads(raw)["gateway_online"])
-        self.assertEqual(json.loads(raw)["shadow"]["data"]["hr_1"], 80)
+        self.assertEqual(json.loads(raw)["shadow"]["data"]["node1_hr"], 80)
 
     def test_snapshot_requires_session(self):
         self.assertEqual(self.request("GET", "/api/snapshot")[0], 401)
@@ -80,12 +80,17 @@ class ServerTests(unittest.TestCase):
     def test_schedule_put_is_merge_and_only_changes_schedule(self):
         cookie = self.connect()
         self.assertEqual(self.request("POST", "/api/schedule", {"schedule": ["19:00", "08:00"]}, cookie)[0], 200)
-        self.netpie.assert_called_with(("test-client", "test-token"), "/shadow/data", "PUT", {"data": {"schedule": ["08:00", "19:00"]}})
+        self.netpie.assert_called_with(("test-client", "test-token"), "/shadow/data", "PUT", {"data": {"box_schedule": ["08:00", "19:00"]}})
+
+    def test_empty_schedule_clears_current_field(self):
+        cookie = self.connect()
+        self.assertEqual(self.request("POST", "/api/schedule", {"schedule": []}, cookie)[0], 200)
+        self.netpie.assert_called_with(("test-client", "test-token"), "/shadow/data", "PUT", {"data": {"box_schedule": []}})
 
     def test_invalid_schedules_do_not_touch_cloud(self):
         cookie = self.connect()
         self.netpie.reset_mock()
-        for times in [[], ["24:00"], ["08:00", "08:00"], [None], "08:00"]:
+        for times in [[f"0{i}:00" for i in range(9)], ["24:00"], ["08:00", "08:00"], [None], "08:00"]:
             self.assertEqual(self.request("POST", "/api/schedule", {"schedule": times}, cookie)[0], 400)
         self.netpie.assert_not_called()
 

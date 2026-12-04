@@ -35,7 +35,6 @@ def clock_time(value):
 
 
 def schedule(value):
-    # Empty/duplicate slot policy is not yet defined in the system specification.
     return isinstance(value, list) and all(clock_time(slot) for slot in value)
 
 
@@ -63,6 +62,28 @@ SHADOW_FIELDS = {
     "queue": integer,
     "schedule": schedule,
 }
+NODE_FIELDS = {
+    "hr": HEART_RATE, "spo2": PERCENT, "conf": PERCENT,
+    "online": BOOLEAN, "state": lambda value: integer(value, 4),
+    **{f"acc_{axis}": lambda value: number(value) and -16 <= value <= 16 for axis in "xyz"},
+    **{f"gyro_{axis}": lambda value: number(value) and -2000 <= value <= 2000 for axis in "xyz"},
+}
+
+
+def node_ids(value):
+    return (isinstance(value, list) and len(value) <= 8 and
+            all(integer(node, 254) and node > 0 for node in value) and len(set(value)) == len(value))
+
+
+BOX_FIELDS = {
+    "box_nodes": node_ids, "box_alarm_nodes": node_ids,
+    "box_temp": number, "box_hum": HUMIDITY, "box_lid_open": BOOLEAN,
+    "box_locked": BOOLEAN, "box_person": BOOLEAN,
+    "box_state": SHADOW_FIELDS["box_state"],
+    "box_schedule": lambda value: schedule(value) and len(value) <= 8,
+    "box_clear_alarm_req": lambda value: number(value) and value >= 0,
+}
+CURRENT_REQUIRED = {"box_nodes", "box_alarm_nodes", "box_locked", "box_lid_open", "box_person", "box_state"}
 EVENT_FIELDS = {
     "fall_confirmed": {"hr": HEART_RATE, "spo2": PERCENT, "conf": PERCENT},
     "fall_cancelled": {"conf": PERCENT},
@@ -74,6 +95,8 @@ EVENT_FIELDS = {
     "node_offline": {"last_seen": integer},
     "node_power_off": {"batt": PERCENT},
     "storage_warn": {"temp": number, "hum": HUMIDITY},
+    "fall_unanswered": {"after_s": integer},
+    "emergency_unlock": {"in_slot": BOOLEAN},
 }
 
 
@@ -90,13 +113,34 @@ def fields(data, rules, location, complete=True):
 
 def validate_shadow(update, complete=False):
     require(isinstance(update, dict) and "data" in update, "shadow: expected {data: {...}}")
-    fields(update["data"], SHADOW_FIELDS, "shadow.data", complete=complete)
-    require(bool(update["data"]), "shadow.data: no fields to check")
+    data = update["data"]
+    require(isinstance(data, dict) and data, "shadow.data: expected a nonempty object")
+    current = any(key in BOX_FIELDS and key != "box_state" or re.match(r"node\d+_", key) for key in data)
+    if not current:
+        fields(data, SHADOW_FIELDS, "shadow.data", complete=complete)
+        return
+    rules = dict(BOX_FIELDS)
+    for key in data:
+        match = re.fullmatch(r"node([1-9]\d*)_(.+)", key)
+        if match and 1 <= int(match[1]) <= 254 and match[2] in NODE_FIELDS:
+            rules[key] = NODE_FIELDS[match[2]]
+    fields(data, rules, "shadow.data", complete=False)
+    if complete:
+        missing = CURRENT_REQUIRED - data.keys()
+        require(not missing, f"shadow.data: missing fields {sorted(missing)}")
+        for node in data["box_nodes"]:
+            require(all(f"node{node}_{field}" in data for field in ("state", "online")),
+                    f"shadow.data: missing fields for node {node}")
+        require(set(data["box_alarm_nodes"]) <= set(data["box_nodes"]), "alarm node missing from box_nodes")
 
 
 def validate_event(event):
-    fields(event, {"ev": choice(*EVENT_FIELDS), "ts": integer, "id": integer,
-                   "d": lambda value: isinstance(value, dict)}, "event")
+    rules = {"ev": choice(*EVENT_FIELDS), "ts": integer, "id": integer,
+             "d": lambda value: isinstance(value, dict)}
+    # Historical logs omit node. Current firmware includes node, with 0 for box events.
+    if isinstance(event, dict) and "node" in event:
+        rules["node"] = lambda value: integer(value, 254)
+    fields(event, rules, "event")
     fields(event["d"], EVENT_FIELDS[event["ev"]], f"event.{event['ev']}.d")
 
 

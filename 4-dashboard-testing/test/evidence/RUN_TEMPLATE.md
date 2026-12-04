@@ -34,3 +34,12 @@
 - ข้อมูลที่ขาด / ช่วงเวลาไม่ทราบสถานะ: รอกรอก
 - Issue ID / ผู้รับผิดชอบ / ทดสอบซ้ำ: รอกรอก
 - ลิงก์ metrics, ภาพ และคลิป: รอกรอก
+
+## ค่าตั้งรุ่นปัจจุบัน
+
+- protocol version / node_id / MAC / sensor flags — รอกรอก
+- gateway และ sensor firmware revision / model hash — รอกรอก
+- DEMO_FAST / NTP พร้อมเมื่อใด / timezone — รอกรอก
+- SG90 GPIO13 / มุมล็อก-ปลด / ไฟเลี้ยง / ฝาเริ่มต้น — รอกรอก
+- หน้า HTML หรือ NETPIE Console / schema ที่ deploy จริง / Feed fields — รอกรอก
+- คิว RAM, event ID และ boot/session ก่อน-หลัง reboot — รอกรอก

@@ -23,8 +23,8 @@
 UTF-8 JSON Lines หนึ่ง JSON object ต่อบรรทัด ใช้หนึ่ง gateway และหนึ่ง boot/session ต่อไฟล์:
 
 ```json
-{"received_at":"2026-11-21T08:00:00+07:00","topic":"@shadow/data/update","payload":{"data":{"hr":78,"spo2":97,"batt":64}}}
-{"received_at":"2026-11-21T08:00:01+07:00","topic":"@msg/spb/event","payload":{"ev":"sos","ts":1795222800,"id":1,"d":{"hr":92,"spo2":97}}}
+{"received_at":"2026-11-21T08:00:00+07:00","topic":"@shadow/data/update","payload":{"data":{"node1_hr":78,"node1_spo2":97,"node1_state":0,"node1_online":true}}}
+{"received_at":"2026-11-21T08:00:01+07:00","topic":"@msg/spb/event","payload":{"ev":"sos","ts":1795222800,"id":1,"node":1,"d":{"hr":92,"spo2":97}}}
 ```
 
 นี่คือตัวอย่าง MOCK ไม่ใช่ผลจริง `received_at` เป็นเวลาเครื่องบันทึกรับข้อความพร้อม timezone; `payload.ts` เป็นเวลาที่เกิดเหตุจริงจาก gateway หน่วย seconds ไม่แทนกัน `payload` เป็น object หรือ JSON string ได้
@@ -33,10 +33,10 @@ checker รับเฉพาะ `@msg/spb/event` และ `@shadow/data/update
 
 ## Event ที่คาดว่าจะส่งย้อนหลัง
 
-`queued-events.json` ใช้ JSON array ของ `ev/ts/id/d` ที่ gateway บันทึกก่อนส่ง จาก serial/debug queue export ที่คงต้นฉบับไว้ ตัวอย่างรูปแบบ:
+`queued-events.json` ใช้ JSON array ของ `ev/ts/id/node/d` ที่ gateway บันทึกก่อนส่ง จาก serial/debug queue export ที่คงต้นฉบับไว้ ตัวอย่างรูปแบบ:
 
 ```json
-[{"ev":"sos","ts":1795222800,"id":1,"d":{"hr":92,"spo2":97}}]
+[{"ev":"sos","ts":1795222800,"id":1,"node":1,"d":{"hr":92,"spo2":97}}]
 ```
 
 รายการคาดหมายต้องสร้างจากฝั่งต้นทางก่อนตรวจ log ปลายทาง สำหรับ T06/T13 ให้บันทึกเวลาตัด/คืนเครือข่าย คิวต้น/ปลาย และจำนวนเหตุที่ต้องได้ ห้ามใช้ mock ในไฟล์นี้แล้วอ้างว่าเป็นหลักฐาน HARDWARE
@@ -50,3 +50,9 @@ checker รับเฉพาะ `@msg/spb/event` และ `@shadow/data/update
 - Field test: start/end, sample interval, outage/unknown interval, recovery และผู้บันทึก
 
 เก็บเฉพาะข้อมูลที่ใช้ตรวจงาน หลีกเลี่ยง token, secret, Wi-Fi password และข้อมูลผู้ทดลองที่ระบุตัวตนใน repo ตามข้อกำหนดการส่งงาน
+
+## ผลทดสอบบนคอมอัตโนมัติ
+
+รัน `python -B 4-dashboard-testing/test/tools/run_checks.py` เพื่อสร้างรอบใหม่พร้อม run.md, manifest.json และ output ของแต่ละชุด เวลารอบเป็น Asia/Bangkok ผล hardware และ metrics ยังต้องลงจากการทดลองจริง
+
+คิวก่อนมี NTP เก็บ ts=0 และ ms ภายใน เมื่อส่งจริงจะคำนวณ ts ใหม่ จึงต้องเก็บ mapping เวลาจาก log หากใช้ --expected-events ให้ใช้รูปแบบ event ปลายทางหลังแปลงเวลา พร้อมบันทึกวิธีแปลงและต้นฉบับไว้

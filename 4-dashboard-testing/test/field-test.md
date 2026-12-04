@@ -40,3 +40,11 @@
 | Feedback และปัญหาจากผู้ใช้ | รอกรอก |
 | ลิงก์ Feed, MQTT, serial, ภาพ และ issue | รอกรอก |
 | ข้อจำกัด / ต้องรันใหม่หรือไม่ | รอกรอก |
+
+## การเก็บข้อมูลรุ่นปัจจุบัน
+
+เก็บ node1 จริงและ node2/3 จำลองแยกตาม node_id บันทึกว่าแต่ละตัวมี sensor ใด รวมไฟเลี้ยง servo, DEMO_FAST และเหตุ emergency_unlock ใน run.md
+
+ใช้ Feed 10 field ตาม schema คู่กับ serial และ MQTT event เนื่องจาก box_temp/box_hum และสถานะกลอนอยู่ใน Shadow ล่าสุด การ poll REST ต้องจดเวลาเครื่องบันทึก และค่าที่อ่านซ้ำอาจมาจาก sample เดิม
+
+reboot ให้เปิด boot/session ใหม่ใน log เพราะ event ID เริ่มใหม่และคิว RAM หาย จดช่วง NTP ยังไม่พร้อมและเหตุที่เกิดระหว่างช่วงนั้น ใช้ NOT RUN กับงานที่ยังไม่ได้ทดลอง
