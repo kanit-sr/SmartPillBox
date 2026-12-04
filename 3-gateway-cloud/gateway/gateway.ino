@@ -26,6 +26,10 @@
 #include "fall_alarm.h"
 #include "pill_schedule.h"
 
+// Declare the template before Arduino generates sketch prototypes.
+template <typename P>
+static void simulate(uint8_t type, P& p);
+
 static QueueHandle_t alarmQueue;  // link_task → box_task (AlarmMsg)
 static QueueHandle_t simQueue;    // box_task → link_task (packet จำลองจากคำสั่ง Serial)
 static TaskHandle_t linkTaskH, boxTaskH;

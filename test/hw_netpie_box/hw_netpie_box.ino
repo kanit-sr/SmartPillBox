@@ -164,7 +164,6 @@ void loop() {
   d["box_state"] = alarmState.length() ? alarmState : "idle";
   if (pendingEvent.length()) {
     d["last_event"] = pendingEvent;
-    pendingEvent = "";
   }
 
   // ค่าจากกำไล node 1 (schema แบบ hr_1)
@@ -182,7 +181,12 @@ void loop() {
   }
 
   char buf[480];
+  if (measureJson(doc) >= sizeof(buf)) {
+    Serial.println("[netpie] Shadow payload too large");
+    return;
+  }
   size_t n = serializeJson(doc, buf);
-  bool ok = mqtt.publish("@shadow/data/update", buf, n);
+  bool ok = mqtt.publish("@shadow/data/update", reinterpret_cast<const uint8_t*>(buf), n, false);
+  if (ok) pendingEvent = "";
   Serial.printf("%s %s\n", ok ? "sent" : "FAILED", buf);
 }
