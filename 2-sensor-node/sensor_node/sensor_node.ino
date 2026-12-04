@@ -48,8 +48,9 @@ bool     status_waiting_pulse = false;  // ถึงรอบ STATUS แล้�
 
 // ---------- ล้ม / SOS ----------
 uint8_t  fall_conf = 0;          // ความมั่นใจของโมเดล 0–100
+ImuSample fall_imu = {};         // IMU ที่จุด peak ของ window ที่โมเดลทายว่าล้ม (ส่งกับ FALL_CONFIRMED / FALL_CANCELLED)
 uint32_t event_ms = 0;           // เวลาเกิดเหตุ (ล้ม = ตอน AI ตรวจเจอ, SOS = ตอนปล่อยปุ่ม) ใช้คำนวณ age_ms
-MsgType  alert_type = FALL_CONFIRMED;
+MsgType  alert_type = PKT_FALL_CONFIRMED;
 bool     alert_ready = false;    // วัดชีพจรเสร็จแล้ว เริ่มส่งได้
 bool     alert_first = true;     // รอบแรกใช้ seq ใหม่ รอบต่อไปใช้ seq เดิม
 uint8_t  alert_batt = 0;
@@ -99,9 +100,26 @@ void enter_normal() {
   LOG("[state] NORMAL\n");
 }
 
+// sample ใน window ที่ขนาดความเร่ง √(x²+y²+z²) สูงสุด = จังหวะกระแทก (spec: message-format.md หัวข้อ IMU)
+ImuSample window_peak(const float *w) {
+  uint16_t best = 0;
+  float best_mag2 = -1;
+  for (uint16_t i = 0; i < IMU_WINDOW_SAMPLES; i++) {
+    const float *s = w + i * IMU_AXES;
+    const float mag2 = s[0] * s[0] + s[1] * s[1] + s[2] * s[2];  // แค่เทียบกัน ไม่ต้อง sqrt
+    if (mag2 > best_mag2) {
+      best_mag2 = mag2;
+      best = i;
+    }
+  }
+  return to_imu_sample(w + best * IMU_AXES);
+}
+
+// เรียกตอน window_buf ยังเป็น window ที่โมเดลเพิ่งทายว่าล้ม
 void start_countdown(uint8_t conf) {
   state = State::ST_FALL_COUNTDOWN;
   fall_conf = conf;
+  fall_imu = window_peak(window_buf);
   event_ms = millis();
   motor_on();  // สั่นตลอดช่วงนับถอยหลัง
   LOG("[state] FALL_COUNTDOWN conf=%u (กดปุ่มภายใน %lu วิ เพื่อยกเลิก)\n", conf, FALL_COUNTDOWN / 1000);
@@ -113,10 +131,10 @@ void start_alert(MsgType type) {
   alert_ready = false;
   alert_first = true;
   alert_tries = 0;
-  if (type == SOS) event_ms = millis();
+  if (type == PKT_SOS) event_ms = millis();
   motor_off();
   pulse_start();  // อ่านชีพจรครั้งเดียวก่อนส่ง (ถ้ากำลังวัดของ STATUS อยู่ ใช้ผลนั้นเลย)
-  LOG("[state] ALERT_SENDING %s\n", type == SOS ? "SOS" : "FALL_CONFIRMED");
+  LOG("[state] ALERT_SENDING %s\n", type == PKT_SOS ? "SOS" : "FALL_CONFIRMED");
 }
 
 // =====================================================================
@@ -132,10 +150,13 @@ void send_status() {
   p.batt_pct = battery_percent(mv);
   p.batt_mv = mv;
   p.flags = status_flags();
+  float s[IMU_AXES];
+  if (imu_ok && imu_latest(s)) p.imu = to_imu_sample(s);  // ค่า ณ ตอนส่ง, ไม่มี MPU6050 = 0
 
   const bool ok = send_packet(PKT_STATUS, p, 1);  // spec: STATUS ส่งครั้งเดียว ไม่ retry
-  LOG("[tx] STATUS seq=%u hr=%u spo2=%u batt=%u%% (%umV) flags=0x%02X ack=%s ch=%u\n",
-      p.hdr.seq, p.hr, p.spo2, p.batt_pct, p.batt_mv, p.flags, ok ? "yes" : "no", linkChannel());
+  LOG("[tx] STATUS seq=%u hr=%u spo2=%u batt=%u%% (%umV) flags=0x%02X acc=%d,%d,%dmg ack=%s ch=%u\n",
+      p.hdr.seq, p.hr, p.spo2, p.batt_pct, p.batt_mv, p.flags, p.imu.acc_x, p.imu.acc_y, p.imu.acc_z,
+      ok ? "yes" : "no", linkChannel());
   if (ok) {
     remember_channel();
     handle_ack_cmd();
@@ -146,7 +167,8 @@ void send_fall_cancelled() {
   FallCancelledPacket p = {};
   p.conf = fall_conf;
   p.age_ms = millis() - event_ms;
-  const bool ok = send_packet(FALL_CANCELLED, p, FALL_CANCELLED_TRIES);
+  p.imu = fall_imu;
+  const bool ok = send_packet(PKT_FALL_CANCELLED, p, FALL_CANCELLED_TRIES);
   LOG("[tx] FALL_CANCELLED conf=%u age=%lums ack=%s\n", p.conf, (unsigned long)p.age_ms, ok ? "yes" : "no");
   if (ok) remember_channel();
 }
@@ -157,26 +179,27 @@ bool send_alert_once() {
   const uint32_t age = millis() - event_ms;
   const bool same_seq = !alert_first;
   bool ok;
-  if (alert_type == FALL_CONFIRMED) {
+  if (alert_type == PKT_FALL_CONFIRMED) {
     FallConfirmedPacket p = {};
     p.hr = pr.hr;
     p.spo2 = pr.spo2;
     p.conf = fall_conf;
     p.age_ms = age;
     p.batt_pct = alert_batt;
-    ok = send_packet(FALL_CONFIRMED, p, 1, same_seq);
+    p.imu = fall_imu;
+    ok = send_packet(PKT_FALL_CONFIRMED, p, 1, same_seq);
   } else {
     SosPacket p = {};
     p.hr = pr.hr;
     p.spo2 = pr.spo2;
     p.age_ms = age;
     p.batt_pct = alert_batt;
-    ok = send_packet(SOS, p, 1, same_seq);
+    ok = send_packet(PKT_SOS, p, 1, same_seq);
   }
   alert_first = false;
   alert_tries++;
   if (ok || alert_tries == 1 || alert_tries % 10 == 0) {
-    LOG("[tx] %s try=%lu age=%lums ack=%s ch=%u\n", alert_type == SOS ? "SOS" : "FALL_CONFIRMED",
+    LOG("[tx] %s try=%lu age=%lums ack=%s ch=%u\n", alert_type == PKT_SOS ? "SOS" : "FALL_CONFIRMED",
         (unsigned long)alert_tries, (unsigned long)age, ok ? "yes" : "no", linkChannel());
   }
   return ok;
@@ -188,7 +211,7 @@ void power_off() {
   motor_off();
   PowerOffPacket p = {};
   p.batt_pct = battery_percent(battery_read_mv());
-  const bool ok = send_packet(POWER_OFF, p, POWER_OFF_TRIES);
+  const bool ok = send_packet(PKT_POWER_OFF, p, POWER_OFF_TRIES);
   LOG("[tx] POWER_OFF batt=%u%% ack=%s\n", p.batt_pct, ok ? "yes" : "no");
   if (ok) remember_channel();
 
@@ -268,7 +291,7 @@ void loop() {
   switch (state) {
     case State::ST_NORMAL: {
       if (ev == BTN_SOS_READY) motor_sos_ready();  // ครบ 3 วิ: สั่นสั้นบอกว่าปล่อยได้แล้ว
-      if (ev == BTN_SOS) { start_alert(SOS); break; }
+      if (ev == BTN_SOS) { start_alert(PKT_SOS); break; }
       if (ev == BTN_POWER_OFF) power_off();
 
       // AI: รันทุก FALL_INFER_INTERVAL_MS เมื่อมีข้อมูลครบ 2 วิ
@@ -314,10 +337,10 @@ void loop() {
       // กดค้าง ≥ 3 วิระหว่างนับถอยหลัง = SOS ทันที (ไม่ส่ง FALL_CANCELLED)
       // ค้างถึง 10 วิก็นับเป็น SOS เพราะช่วงนี้ห้ามปิดเครื่อง
       if (ev == BTN_SOS || ev == BTN_POWER_OFF) {
-        start_alert(SOS);
+        start_alert(PKT_SOS);
         break;
       }
-      if (now - event_ms >= FALL_COUNTDOWN) start_alert(FALL_CONFIRMED);  // ไม่มีใครกด = ยืนยันล้ม
+      if (now - event_ms >= FALL_COUNTDOWN) start_alert(PKT_FALL_CONFIRMED);  // ไม่มีใครกด = ยืนยันล้ม
       break;
     }
 

@@ -1,134 +1,162 @@
 {
-  "additionalProperties": true,
+  "additionalProperties": false,
   "properties": {
-    "hr_1": {
-      "type": "number",
-      "minimum": 0,
-      "maximum": 255,
-      "operation": {
-        "store": {
-          "ttl": "30d"
-        }
-      }
+    "box_alarm_nodes": {
+      "type": "array",
+      "default": []
     },
-    "spo2_1": {
-      "type": "number",
-      "minimum": 0,
-      "maximum": 100,
-      "operation": {
-        "store": {
-          "ttl": "30d"
-        }
-      }
-    },
-    "batt_1": {
-      "type": "number",
-      "minimum": 0,
-      "maximum": 100,
-      "operation": {
-        "store": {
-          "ttl": "30d"
-        }
-      }
-    },
-    "node_online_1": {
-      "type": "boolean"
-    },
-    "node_last_seen_1": {
+    "box_clear_alarm_req": {
       "type": "number"
     },
-    "hr_2": {
-      "type": "number",
-      "minimum": 0,
-      "maximum": 255
-    },
-    "spo2_2": {
+    "box_hum": {
       "type": "number",
       "minimum": 0,
       "maximum": 100
     },
-    "batt_2": {
-      "type": "number",
-      "minimum": 0,
-      "maximum": 100
-    },
-    "node_online_2": {
+    "box_lid_open": {
       "type": "boolean"
     },
-    "node_last_seen_2": {
-      "type": "number"
+    "box_locked": {
+      "type": "boolean",
+      "default": true
     },
-    "hr_3": {
-      "type": "number",
-      "minimum": 0,
-      "maximum": 255
-    },
-    "spo2_3": {
-      "type": "number",
-      "minimum": 0,
-      "maximum": 100
-    },
-    "batt_3": {
-      "type": "number",
-      "minimum": 0,
-      "maximum": 100
-    },
-    "node_online_3": {
-      "type": "boolean"
-    },
-    "node_last_seen_3": {
-      "type": "number"
-    },
-    "nodes": {
+    "box_nodes": {
       "type": "array"
     },
-    "temp": {
-      "type": "number",
-      "operation": {
-        "store": {
-          "ttl": "30d"
-        }
-      }
-    },
-    "hum": {
-      "type": "number",
-      "minimum": 0,
-      "maximum": 100,
-      "operation": {
-        "store": {
-          "ttl": "30d"
-        }
-      }
-    },
-    "lid_open": {
+    "box_person": {
       "type": "boolean"
     },
-    "person": {
-      "type": "boolean"
+    "box_schedule": {
+      "type": "array"
     },
     "box_state": {
       "type": "string",
       "default": "idle"
     },
-    "alarm_node": {
-      "type": "number",
-      "default": 0
-    },
-    "next_pill": {
-      "type": "string"
-    },
-    "last_pill_taken": {
+    "box_temp": {
       "type": "number"
     },
-    "queue": {
+    "node1_acc_x": {
       "type": "number",
-      "default": 0
+      "minimum": -16,
+      "maximum": 16,
+      "operation": {
+        "store": {
+          "ttl": "30d"
+        }
+      }
     },
-    "schedule": {
-      "type": "array"
+    "node1_acc_y": {
+      "type": "number",
+      "minimum": -16,
+      "maximum": 16,
+      "operation": {
+        "store": {
+          "ttl": "30d"
+        }
+      }
     },
-    "last_event": {
-      "type": "object"
+    "node1_acc_z": {
+      "type": "number",
+      "minimum": -16,
+      "maximum": 16,
+      "operation": {
+        "store": {
+          "ttl": "30d"
+        }
+      }
+    },
+    "node1_conf": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100,
+      "operation": {
+        "store": {
+          "ttl": "30d"
+        }
+      }
+    },
+    "node1_gyro_x": {
+      "type": "number",
+      "minimum": -2000,
+      "maximum": 2000,
+      "operation": {
+        "store": {
+          "ttl": "30d"
+        }
+      }
+    },
+    "node1_gyro_y": {
+      "type": "number",
+      "minimum": -2000,
+      "maximum": 2000,
+      "operation": {
+        "store": {
+          "ttl": "30d"
+        }
+      }
+    },
+    "node1_gyro_z": {
+      "type": "number",
+      "minimum": -2000,
+      "maximum": 2000,
+      "operation": {
+        "store": {
+          "ttl": "30d"
+        }
+      }
+    },
+    "node1_hr": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 255
+    },
+    "node1_online": {
+      "type": "boolean"
+    },
+    "node1_spo2": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "node1_state": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 4,
+      "default": 0,
+      "operation": {
+        "store": {
+          "ttl": "30d"
+        }
+      }
+    },
+    "node2_online": {
+      "type": "boolean"
+    },
+    "node2_state": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 4,
+      "default": 0,
+      "operation": {
+        "store": {
+          "ttl": "30d"
+        }
+      }
+    },
+    "node3_online": {
+      "type": "boolean"
+    },
+    "node3_state": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 4,
+      "default": 0,
+      "operation": {
+        "store": {
+          "ttl": "30d"
+        }
+      }
     }
   }
 }

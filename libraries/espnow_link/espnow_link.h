@@ -7,8 +7,9 @@
 
 // callback ฝั่งกล่อง: ได้ packet หนึ่งอันจากกำไล (ACK ถูกส่งกลับไปแล้ว)
 //   type  = MsgType ของ packet
-//   data  = ทั้ง packet รวม header (cast เป็น StatusPacket* ฯลฯ ตาม type)
-//   isDup = true ถ้า seq+type ซ้ำกับ packet ก่อนหน้า (อย่าเริ่ม alarm ใหม่)
+//   data  = ทั้ง packet รวม header (cast เป็น StatusPacket* ฯลฯ ตาม type, node ผู้ส่ง = hdr.node_id)
+//   isDup = true ถ้า seq+type ซ้ำกับ packet ก่อนหน้าของ node เดียวกัน (อย่าเริ่ม alarm ใหม่)
+// packet ที่ node_id = 0 หรือ 255 ถูกทิ้งก่อนถึง callback (ไม่ตอบ ACK)
 typedef void (*LinkRecvCallback)(uint8_t type, const uint8_t* data, int len, bool isDup);
 
 // เริ่ม ESP-NOW (เรียกใน setup หลัง WiFi.mode / WiFi.begin)
@@ -19,8 +20,8 @@ bool linkBegin(const uint8_t* peerMac);
 // ---------- ฝั่งกำไล ----------
 
 // ส่ง packet แล้วรอ ACK (ACK_TIMEOUT ต่อรอบ) ส่งได้สูงสุด tries รอบ
-//   pkt     = struct จาก protocol.h ที่กรอก payload + hdr.node_id แล้ว (ver/type/seq กรอกให้เอง)
-//             hdr.node_id = 0 จะถูกตั้งเป็น 1 ให้ (กำไลจริง)
+//   pkt     = struct จาก protocol.h ที่กรอก payload + hdr.node_id แล้ว (ver / type / seq กรอกให้เอง)
+//             ACK ที่ได้ต้องมี node_id ตรงกับ hdr.node_id ถึงจะนับ
 //   sameSeq = true ใช้ seq เดิมของครั้งก่อน (ใช้ตอนส่ง FALL_CONFIRMED/SOS ซ้ำใน loop
 //             เพื่อให้กล่องรู้ว่าเป็นเหตุการณ์เดิม)
 // คืน true ถ้าได้ ACK; cmd ที่ได้มาอ่านด้วย linkLastCmd()

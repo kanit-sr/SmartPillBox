@@ -2,20 +2,37 @@
   "_note": "MOCK เท่านั้น: shadow ตัวอย่างและ event แยกกรณีครบ 10 ชนิด ไม่ใช่ลำดับเหตุการณ์จริงหรือหลักฐานจากอุปกรณ์; timestamp เป็นค่าคงที่สำหรับทดสอบ",
   "shadow_update": {
     "data": {
-      "hr": 78,
-      "spo2": 97,
-      "batt": 64,
-      "node_online": true,
-      "node_last_seen": 1763170980,
-      "temp": 29.5,
-      "hum": 62,
-      "lid_open": false,
-      "person": true,
+      "box_alarm_nodes": [],
+      "box_hum": 62,
+      "box_lid_open": false,
+      "box_nodes": [
+        1,
+        2,
+        3
+      ],
+      "box_person": true,
+      "box_schedule": [
+        "08:00",
+        "12:00",
+        "19:00"
+      ],
       "box_state": "idle",
-      "next_pill": "12:00",
-      "last_pill_taken": 1763168400,
-      "queue": 0,
-      "schedule": ["08:00", "12:00", "19:00"]
+      "box_temp": 29.5,
+      "node1_acc_x": 0.01,
+      "node1_acc_y": -0.02,
+      "node1_acc_z": 0.98,
+      "node1_conf": 91,
+      "node1_gyro_x": 1.5,
+      "node1_gyro_y": -0.8,
+      "node1_gyro_z": 0.3,
+      "node1_hr": 78,
+      "node1_online": true,
+      "node1_spo2": 97,
+      "node1_state": 0,
+      "node2_online": true,
+      "node2_state": 0,
+      "node3_online": true,
+      "node3_state": 0
     }
   },
   "events": [

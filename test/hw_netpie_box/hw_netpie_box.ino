@@ -154,35 +154,12 @@ void loop() {
   JsonObject d = doc["data"].to<JsonObject>();
   float t = dht.readTemperature();
   float h = dht.readHumidity();
-  if (!isnan(t)) d["temp"] = round(t * 10) / 10.0;
-  if (!isnan(h)) d["hum"] = round(h);
+  if (!isnan(t)) d["box_temp"] = round(t * 10) / 10.0;
+  if (!isnan(h)) d["box_hum"] = round(h);
   float dist = readDistanceCm();
-  d["lid_open"] = digitalRead(PIN_REED) == HIGH;  // ไม่มีแม่เหล็ก = ฝาเปิด
-  d["person"] = dist > 0 && dist < PERSON_CM;
-  d["box_state"] = alarmState.length() ? alarmState : "idle";
-  d["alarm_node"] = alarmState.length() ? 1 : 0;
-  if (pendingEvent.length()) {
-    JsonObject ev = d["last_event"].to<JsonObject>();
-    ev["ev"] = pendingEvent;
-    ev["node"] = 1;
-    ev["hr"] = bandHr;
-    pendingEvent = "";
-  }
-
-  bool bandOnline = bandLastSeen && millis() - bandLastSeen < 10000;
-  d["node_online_1"] = bandOnline;
-  if (bandOnline) {
-    d["hr_1"] = bandHr;
-    d["spo2_1"] = bandSpo2;
-    if (haveMotion) {
-      d["acc_x_1"] = band.ax / 1000.0;
-      d["acc_y_1"] = band.ay / 1000.0;
-      d["acc_z_1"] = band.az / 1000.0;
-      d["gyro_x_1"] = band.gx;
-      d["gyro_y_1"] = band.gy;
-      d["gyro_z_1"] = band.gz;
-    }
-  }
+  d["box_lid_open"] = digitalRead(PIN_REED) == HIGH;  // ไม่มีแม่เหล็ก = ฝาเปิด
+  d["box_person"] = dist > 0 && dist < PERSON_CM;
+  d["box_state"] = "idle";
 
   char buf[480];
   size_t n = serializeJson(doc, buf);

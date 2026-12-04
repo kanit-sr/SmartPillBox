@@ -113,6 +113,13 @@ void imu_copy_window(float *out) {
   }
 }
 
+bool imu_latest(float *out) {
+  if (total == 0) return false;
+  const float *s = ring[(idx + IMU_WINDOW_SAMPLES - 1) % IMU_WINDOW_SAMPLES];  // ช่องที่เพิ่งเขียน
+  for (uint8_t a = 0; a < IMU_AXES; a++) out[a] = s[a];
+  return true;
+}
+
 void imu_sleep() {
   write_reg(REG_PWR_MGMT_1, 0x40);  // SLEEP bit
 }

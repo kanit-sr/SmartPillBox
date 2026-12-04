@@ -6,7 +6,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 
-#define MAX_PKT       32  // packet ใหญ่สุดใน protocol.h แค่ 17 bytes
+#define MAX_PKT       32  // packet ใหญ่สุดใน protocol.h = 25 bytes (FALL_CONFIRMED)
 #define RX_QUEUE_LEN  8
 #define SCAN_AFTER    3   // ไม่ได้ ACK ติดกันกี่ครั้งถึงจะ scan channel
 
@@ -19,17 +19,20 @@ static uint8_t  failCount = 0;
 // ACK ที่รออยู่ (กำไล) — เขียนจาก WiFi task อ่านจาก loop
 static volatile bool     ackGot = false;
 static volatile uint16_t ackWaitSeq = 0;
-static volatile uint8_t  ackWaitNode = 0;
+static volatile uint8_t  ackWaitNode = 0;  // node_id ของ packet ที่รอ ACK (บอร์ดจำลองเล่นหลาย node ได้ ACK กลับ MAC เดียวกัน)
 static volatile uint8_t  lastCmd = 0;
 
 // ฝั่งกล่อง
 static LinkRecvCallback userCb = nullptr;
 static QueueHandle_t    rxQueue = nullptr;
 static volatile uint8_t pendingCmd = 0;
-// packet ล่าสุดของแต่ละ node_id (กันรับซ้ำ แยกต่อ node) index = node_id
-static uint16_t lastRxSeq[256];
-static uint8_t  lastRxType[256];
-static bool     haveLastRx[256];
+// กันรับซ้ำแยกต่อ node_id (index = node_id) — ถ้าจำตัวเดียว node หลายตัวส่งสลับกันจะตรวจซ้ำผิด
+struct LastRx {
+  uint16_t seq;
+  uint8_t  type;
+  bool     have;
+};
+static LastRx lastRx[256];
 
 struct RxItem {
   uint8_t len;
@@ -49,8 +52,8 @@ static void addPeer(const uint8_t* mac) {
 static void sendAck(const uint8_t* mac, const PacketHeader* h) {
   AckPacket a;
   a.hdr.ver  = PROTO_VER;
-  a.hdr.type = ACK;
-  a.hdr.node_id = h->node_id;  // node ปลายทาง (บอร์ดจำลองหลาย node ใช้ MAC เดียวกัน)
+  a.hdr.type = PKT_ACK;
+  a.hdr.node_id = h->node_id;  // node ปลายทาง = node ที่ส่ง packet นี้มา
   a.hdr.seq  = mySeq++;
   a.ack_seq  = h->seq;
   a.ack_type = h->type;
@@ -65,29 +68,29 @@ static void handleRx(const uint8_t* mac, const uint8_t* data, int len) {
   const PacketHeader* h = (const PacketHeader*)data;
   if (h->ver != PROTO_VER) return;  // เวอร์ชันไม่ตรง ทิ้ง
 
-  if (h->type == ACK) {  // กำไลได้ ACK
+  if (h->type == PKT_ACK) {  // กำไลได้ ACK
     if (len < (int)sizeof(AckPacket)) return;
     const AckPacket* a = (const AckPacket*)data;
-    if (a->ack_seq == ackWaitSeq && a->hdr.node_id == ackWaitNode) {
+    if (a->hdr.node_id == ackWaitNode && a->ack_seq == ackWaitSeq) {
       lastCmd = a->cmd;
       ackGot = true;
     }
     return;
   }
 
-  // node_id 0 และ 255 สงวนไว้ ทิ้ง
-  uint8_t n = h->node_id;
-  if (n == 0 || n == 255) return;
+  // node_id 0 (= กล่อง) และ 255 สงวนไว้ ทิ้งโดยไม่ตอบ ACK
+  if (h->node_id == NODE_ID_BOX || h->node_id == NODE_ID_RESERVED) return;
 
   // กล่องได้ packet จากกำไล: ตอบ ACK ทุกครั้ง แม้เป็นตัวซ้ำ
   sendAck(mac, h);
+  LastRx& last = lastRx[h->node_id];
   RxItem item;
   item.len = len;
-  item.isDup = haveLastRx[n] && h->seq == lastRxSeq[n] && h->type == lastRxType[n];
+  item.isDup = last.have && h->seq == last.seq && h->type == last.type;
   memcpy(item.data, data, len);
-  lastRxSeq[n] = h->seq;
-  lastRxType[n] = h->type;
-  haveLastRx[n] = true;
+  last.seq = h->seq;
+  last.type = h->type;
+  last.have = true;
   if (rxQueue) xQueueSend(rxQueue, &item, 0);
 }
 
@@ -122,6 +125,7 @@ bool linkBegin(const uint8_t* peerMac) {
 // ส่ง 1 รอบแล้วรอ ACK
 static bool sendOnce(const uint8_t* pkt, size_t len, uint16_t seq) {
   ackWaitSeq = seq;
+  ackWaitNode = ((const PacketHeader*)pkt)->node_id;
   ackGot = false;
   if (esp_now_send(peer, pkt, len) != ESP_OK) return false;
   unsigned long t0 = millis();
