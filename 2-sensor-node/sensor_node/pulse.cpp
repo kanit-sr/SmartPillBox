@@ -27,9 +27,9 @@ constexpr uint8_t MODE_SHDN       = 0x80;
 constexpr uint8_t MODE_RESET      = 0x40;
 // เฉลี่ย 4 sample (0b010 << 5) + rollover + almost-full = 15
 constexpr uint8_t FIFO_CFG        = (0x2 << 5) | 0x10 | 0x0F;
-// ADC 4096 nA (0b01 << 5) + 100 sps (0b001 << 2) + pulse width 411 us / 18 bit (0b11)
+// ADC 16384 nA (0b11 << 5) กัน IR อิ่มตอน LED แรง + 100 sps (0b001 << 2) + pulse width 411 us / 18 bit (0b11)
 // 100 sps ÷ เฉลี่ย 4 = 25 Hz ตรงกับ PULSE_FS_HZ
-constexpr uint8_t SPO2_CFG        = (0x1 << 5) | (0x1 << 2) | 0x3;
+constexpr uint8_t SPO2_CFG        = (0x3 << 5) | (0x1 << 2) | 0x3;
 static_assert(PULSE_FS_HZ == 25, "ถ้าแก้ PULSE_FS_HZ ต้องแก้ SPO2_CFG / FIFO_CFG ให้ตรงด้วย");
 
 constexpr int      BYTES_PER_SAMPLE = 6;     // แดง 3 bytes + IR 3 bytes
@@ -48,6 +48,7 @@ float    red_buf[PULSE_WINDOW_SAMPLES];
 float    ir_buf[PULSE_WINDOW_SAMPLES];
 float    tmp_buf[PULSE_WINDOW_SAMPLES];
 PulseResult last = {0, 0, false};
+float    last_ir_dc = 0;      // ค่า IR เฉลี่ยรอบล่าสุด (ไว้ดูใน log ตอนจูน PULSE_IR_MIN)
 
 bool write_reg(uint8_t reg, uint8_t val) {
   Wire.beginTransmission(ADDR);
@@ -190,6 +191,7 @@ void finish() {
   last = {0, 0, false};
   if (n >= PULSE_WINDOW_SAMPLES / 2) {
     const float dc_ir = to_ac(ir_buf, n);
+    last_ir_dc = dc_ir;
     const float dc_red = to_ac(red_buf, n);
     last.contact = dc_ir >= PULSE_IR_MIN;
     if (last.contact) {

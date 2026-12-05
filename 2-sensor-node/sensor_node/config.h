@@ -28,9 +28,9 @@
 #define PULSE_FS_HZ          25
 #define PULSE_SETTLE_SAMPLES 25     // ทิ้ง 1 วิแรกหลังเปิด LED (สัญญาณยังไม่นิ่ง)
 #define PULSE_WINDOW_SAMPLES 150    // เก็บ 6 วิ แล้วคำนวณ
-#define PULSE_IR_MIN         50000  // ค่า IR เฉลี่ยต่ำกว่านี้ = ไม่ได้แนบผิว → hr = spo2 = 0
+#define PULSE_IR_MIN         20000  // ค่า IR เฉลี่ยต่ำกว่านี้ = ไม่ได้แนบผิว → hr = spo2 = 0 (ข้อมือต่ำกว่านิ้ว)
 #define PULSE_LED_RED        0x1F   // กระแส LED แดง (0x1F ≈ 6.4 mA)
-#define PULSE_LED_IR         0x1F   // กระแส LED IR
+#define PULSE_LED_IR         0x7F   // กระแส LED IR ~25 mA (ข้อมือต้องแรงกว่านิ้ว, ตรงกับ test/hw_max_hr)
 
 // ---------- จังหวะการทำงาน ----------
 #define FIRST_STATUS_DELAY_MS   2000   // STATUS แรกส่งทันทีตอนบูต (hr = 0) แล้ววัดชีพจรส่งรอบที่ 2 หลังจากนี้
