@@ -61,7 +61,7 @@ static ButtonEvent apply(uint8_t pin, bool active, uint32_t ms) {
 void inputsBegin() {
   btnQueue = xQueueCreate(16, sizeof(PinEvent));
   pinMode(PIN_BUTTON, INPUT_PULLUP);
-  pinMode(PIN_REED, INPUT);
+  pinMode(PIN_REED, REED_PIN_MODE);  // ห้ามปล่อยลอย ไม่งั้น interrupt รัวไม่หยุด
   btn.active = toActive(PIN_BUTTON, digitalRead(PIN_BUTTON));
   reed.active = toActive(PIN_REED, digitalRead(PIN_REED));
   lidClosedAt = lidOpenedAt = millis();

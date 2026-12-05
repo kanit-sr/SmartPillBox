@@ -3,8 +3,8 @@
 #pragma once
 
 // ---------- ขา GPIO (ESP32 DevKit) ----------
-#define PIN_REED     4    // mini reed switch (ฝากล่อง) ใช้ interrupt
-#define PIN_BUTTON   16   // ปุ่มกล่อง (INPUT_PULLUP กด = LOW) ใช้ interrupt
+#define PIN_REED     13   // mini reed switch (ฝากล่อง) ใช้ interrupt
+#define PIN_BUTTON   34   // ปุ่มกล่อง (กด = LOW) ใช้ interrupt — GPIO34 เป็น input-only ไม่มี pull-up ภายใน ต้องใส่ R 10k ไป 3.3V เอง
 #define PIN_BUZZER   17   // active buzzer (HIGH = ดัง)
 #define PIN_TRIG     5    // HC-SR04 Trig
 #define PIN_ECHO     18   // HC-SR04 Echo (ผ่าน voltage divider 5V → 3.3V)
@@ -12,10 +12,13 @@
 #define PIN_LED_R    21   // RGB LED (HIGH = ติด)
 #define PIN_LED_G    22
 #define PIN_LED_B    23
-#define PIN_SERVO    13   // SG90 สายสัญญาณ (ส้ม) ไฟเลี้ยง servo ใช้ 5V แยก, GND ร่วมกับบอร์ด
+#define PIN_SERVO    4    // SG90 สายสัญญาณ (ส้ม) ไฟเลี้ยง servo ใช้ 5V แยก, GND ร่วมกับบอร์ด
 
-// ระดับของ reed ตอน "ฝาเปิด" ถ้าเทสแล้วกลับด้านให้แก้ตรงนี้ที่เดียว
-#define REED_OPEN_LEVEL  LOW   // reed แบบ NO: ไม่มีแม่เหล็ก (ฝาเปิด) = วงจรเปิด อ่านได้ LOW
+// reed ต่อระหว่าง GPIO13 กับ GND + pull-up ภายใน: มีแม่เหล็ก (ฝาปิด) = LOW, ไม่มี (ฝาเปิด) = HIGH
+// ถ้าต่อ reed ไป 3.3V แทน GND ให้เปลี่ยนเป็น INPUT_PULLDOWN และ REED_OPEN_LEVEL LOW
+// ถ้าเป็นโมดูล reed 3 ขา (VCC/GND/DO) ที่มี R ในตัว ใช้ INPUT ได้ แต่ต้องต่อ VCC/GND ของโมดูลด้วย ไม่งั้นขาลอย
+#define REED_PIN_MODE    INPUT_PULLUP
+#define REED_OPEN_LEVEL  HIGH
 
 // ---------- เดโมในห้อง ----------
 // 1 = เวลาที่เป็น "นาที" ข้างล่างหดเป็น "วินาที" (เตือนยา 10/30 นาที → 10/30 วิ ฯลฯ)
