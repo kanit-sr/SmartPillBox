@@ -145,7 +145,8 @@ void start_alert(MsgType type) {
   alert_tries = 0;
   if (type == PKT_SOS) event_ms = millis();
   motor_off();
-  pulse_start();  // อ่านชีพจรครั้งเดียวก่อนส่ง (ถ้ากำลังวัดของ STATUS อยู่ ใช้ผลนั้นเลย)
+  pulse_start();  
+  / อ่านชีพจรครั้งเดียวก่อนส่ง (ถ้ากำลังวัดของ STATUS อยู่ ใช้ผลนั้นเลย)
   LOG("[state] ALERT_SENDING %s\n", type == PKT_SOS ? "SOS" : "FALL_CONFIRMED");
 }
 
@@ -291,6 +292,12 @@ void loop() {
   motor_update();
   pulse_update();
   const ButtonEvent ev = button_update();
+  static bool btn_was_down = false;
+  if (button_is_down() != btn_was_down) {  // log ทุกครั้งที่กด/ปล่อย ไว้เช็คสายปุ่ม D1
+    btn_was_down = button_is_down();
+    LOG("[btn] %s\n", btn_was_down ? "down" : "up");
+  }
+  if (ev != BTN_NONE) LOG("[btn] event=%d state=%d\n", ev, (int)state);
 
   // เซนเซอร์หาย (สายหลวม) → ลองใหม่เป็นระยะ
   if (!imu_ok && now - last_imu_retry >= SENSOR_RETRY_MS) {
@@ -305,6 +312,7 @@ void loop() {
 
   switch (state) {
     case State::ST_NORMAL: {
+      if (ev == BTN_SHORT && motor_busy()) motor_off();  // กดสั้น = หยุดสั่น (เตือนยา / เคลียร์ alarm ฯลฯ)
       if (ev == BTN_SOS_READY) motor_sos_ready();  // ครบ 3 วิ: สั่นสั้นบอกว่าปล่อยได้แล้ว
       if (ev == BTN_SOS) { start_alert(PKT_SOS); break; }
       if (ev == BTN_POWER_OFF) power_off();
@@ -322,8 +330,8 @@ void loop() {
           if (r.vote) vote_imu[vote_i] = window_peak(window_buf);
           vote_i = (vote_i + 1) % FALL_VOTE_WINDOW;
         }
-        if (r.ok && (r.vote || infer_runs % 20 == 0)) {
-          LOG("[ai] p_fall=%.2f vote=%d dsp=%dms nn=%dms imu_missed=%lu\n", r.p_fall, r.vote, r.dsp_ms, r.nn_ms,
+        if (r.ok && (r.p_fall >= FALL_PROB_THRESHOLD || infer_runs % 20 == 0)) {
+          LOG("[ai] p_fall=%.2f peak=%.2fg vote=%d dsp=%dms nn=%dms imu_missed=%lu\n", r.p_fall, r.peak_g, r.vote, r.dsp_ms, r.nn_ms,
               (unsigned long)imu_missed_samples());
         }
         if (r.detected) {

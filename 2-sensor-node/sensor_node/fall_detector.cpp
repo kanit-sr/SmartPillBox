@@ -33,6 +33,17 @@ int count_votes() {
   return n;
 }
 
+// |a| สูงสุดใน window (g)
+float window_peak_g(const float *w) {
+  float best = 0;
+  for (int i = 0; i < IMU_WINDOW_SAMPLES; i++) {
+    const float *s = w + i * IMU_AXES;
+    const float m2 = s[0] * s[0] + s[1] * s[1] + s[2] * s[2];
+    if (m2 > best) best = m2;
+  }
+  return sqrtf(best);
+}
+
 #if FALL_REQUIRE_STILLNESS
 // ส่วนเบี่ยงเบนมาตรฐานของ |a| ใน 1 วินาทีล่าสุดของ window (หน่วย g)
 // แขนนิ่ง (นอนอยู่หลังล้ม) ~0.0x g, ปรบมือ/เดิน สูงกว่านี้มาก
@@ -83,7 +94,8 @@ FallResult fall_detector_run(float *window) {
   r.p_fall = res.classification[fall_ix].value;
   r.dsp_ms = res.timing.dsp;
   r.nn_ms = res.timing.classification;
-  r.vote = r.p_fall >= FALL_PROB_THRESHOLD;
+  r.peak_g = window_peak_g(window);
+  r.vote = r.p_fall >= FALL_PROB_THRESHOLD && r.peak_g >= FALL_IMPACT_MIN_G;
 
   // 1) เก็บผลโหวตของ window นี้
   votes[vote_pos] = r.vote;
