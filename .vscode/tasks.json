@@ -89,6 +89,7 @@
       "options": [
         "libraries/espnow_link/examples/fake_wristband",
         "2-sensor-node/sensor_node",
+        "test/hw_max_hr",
         "libraries/protocol/examples/print_sizes"
       ],
       "default": "libraries/espnow_link/examples/fake_wristband"
