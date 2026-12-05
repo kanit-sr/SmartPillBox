@@ -145,8 +145,7 @@ void start_alert(MsgType type) {
   alert_tries = 0;
   if (type == PKT_SOS) event_ms = millis();
   motor_off();
-  pulse_start();  
-  / อ่านชีพจรครั้งเดียวก่อนส่ง (ถ้ากำลังวัดของ STATUS อยู่ ใช้ผลนั้นเลย)
+  pulse_start();  // อ่านชีพจรครั้งเดียวก่อนส่ง (ถ้ากำลังวัดของ STATUS อยู่ ใช้ผลนั้นเลย)
   LOG("[state] ALERT_SENDING %s\n", type == PKT_SOS ? "SOS" : "FALL_CONFIRMED");
 }
 
