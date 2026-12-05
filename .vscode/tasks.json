@@ -76,6 +76,7 @@
       "options": [
         "libraries/espnow_link/examples/fake_box",
         "3-gateway-cloud/gateway",
+        "test/hw_netpie_box",
         "libraries/store_forward/examples/sf_demo",
         "libraries/protocol/examples/print_sizes"
       ],
