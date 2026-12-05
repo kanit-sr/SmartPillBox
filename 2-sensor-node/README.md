@@ -20,8 +20,9 @@ XIAO ESP32-C3 + MPU6050 + MAX30102 + มอเตอร์สั่น + ปุ�
 |---|---|---|
 | MPU6050 + MAX30102 | SDA = D4 (GPIO6), SCL = D5 (GPIO7) | บัส I2C เดียวกัน, address 0x68 / 0x57 |
 | ปุ่ม | D1 (GPIO3) → GND | pull-up ภายใน, ใช้ปลุก deep sleep ได้ (C3 ปลุกได้เฉพาะ GPIO0–5) |
-| มอเตอร์สั่น | D10 (GPIO10) → base/gate ทรานซิสเตอร์ | ใส่ diode กลับขั้วคร่อมมอเตอร์ + R pull-down ที่ base |
-| แบต | D0 (GPIO2) ← divider 1:2 จาก BAT+ | เช่น 220k + 220k, ยังไม่ต่อให้ตั้ง `BATT_ENABLED 0` |
+| มอเตอร์สั่น (โมดูล AH024) | IN → D10 (GPIO10), VCC → 3V3, GND → GND | มีไดรเวอร์บนโมดูลแล้ว ไม่ต้องใส่ทรานซิสเตอร์ / diode, HIGH = สั่น, ใส่ R 200k จาก D10 ลง GND กันขาลอยตอน deep sleep, 100nF คร่อม VCC–GND ใกล้โมดูล |
+| แบต (LiPo 603030 600 mAh) | แดง → BAT+, ดำ → BAT− (แผ่นใต้บอร์ด) | ชาร์จผ่าน USB-C ด้วยวงจรบน XIAO (ตัดเองที่ ~4.2V) |
+| วัดแบต | D0 (GPIO2) ← divider 1:2 จาก BAT+ | 200k + 200k (BAT+ → 200k → D0 → 200k → GND) วาง R ตัวบนชิดแผ่น BAT+, ยังไม่ต่อให้ตั้ง `BATT_ENABLED 0` |
 
 ไม่ต้องลง library เพิ่ม (MAX30102 อ่าน register ตรงๆ) ใช้แค่ `protocol`, `espnow_link` และ `chawissdev-project-1_inferencing` ใน `libraries/`
 ก่อนอัปโหลดแก้ `GATEWAY_MAC` ใน `config.h` เป็น MAC ของกล่องยา

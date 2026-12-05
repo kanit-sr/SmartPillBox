@@ -13,9 +13,10 @@
 // ---------- ขา GPIO (XIAO ESP32-C3, ตรงกับ test/hw_check_wristband) ----------
 // ปุ่ม: D1 = GPIO3 ต่อลง GND (ใช้ pull-up ภายใน) — ESP32-C3 ปลุกจาก deep sleep ได้เฉพาะ GPIO0–5
 #define PIN_BUTTON           3
-// มอเตอร์: D10 = GPIO10 → ขา base/gate ของทรานซิสเตอร์ (ใส่ R pull-down ที่ base กันมอเตอร์หมุนตอน deep sleep)
+// มอเตอร์: D10 = GPIO10 → ขา IN ของโมดูล AH024 (มีไดรเวอร์บนโมดูล, HIGH = สั่น)
+// ใส่ R 200k จาก D10 ลง GND กันขาลอยจนมอเตอร์หึ่งตอน deep sleep
 #define PIN_MOTOR            10
-// แบต: D0 = GPIO2 (ADC1) ผ่าน voltage divider 1:2 จาก BAT+ (เช่น 2 × 220k) XIAO ไม่มี divider ในตัว
+// แบต: D0 = GPIO2 (ADC1) ผ่าน voltage divider 1:2 จาก BAT+ (200k + 200k) XIAO ไม่มี divider ในตัว
 #define PIN_BATT_ADC         2
 
 // ---------- แบตเตอรี่ ----------
