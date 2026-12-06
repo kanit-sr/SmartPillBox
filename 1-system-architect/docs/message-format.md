@@ -52,22 +52,24 @@
 |---|---|---|---|
 | STATUS | `hr` | uint8 | ชีพจร bpm, 0 = อ่านไม่ได้ |
 | | `spo2` | uint8 | %, 0 = อ่านไม่ได้ |
-| | `batt_pct` | uint8 | % (กำไลแปลงจากแรงดันเอง) |
-| | `batt_mv` | uint16 | แรงดันดิบ ไว้ปรับเทียบ |
+| | `batt_pct` | uint8 | **สงวนไว้ ส่ง 0** (กำไลไม่มีแบต ดูหมายเหตุใต้ตาราง) |
+| | `batt_mv` | uint16 | **สงวนไว้ ส่ง 0** |
 | | `flags` | uint8 | bit0 = MAX30102 ใช้ได้, bit1 = MPU6050 ใช้ได้, bit2 = โมเดล AI โหลดได้ (node จำลองที่ไม่มี sensor ส่ง 0) |
 | | `imu` | int16 ×6 | ค่า IMU **ณ ตอนส่ง** (รูปแบบในหัวข้อ IMU ด้านล่าง) ไม่มี MPU6050 ให้ส่ง 0 |
 | FALL_CONFIRMED | `hr`, `spo2` | uint8 ×2 | อ่านทันทีหลังยืนยันล้ม |
 | | `conf` | uint8 | ความมั่นใจของโมเดล 0–100 = p(fall) สูงสุด × 100 ในกลุ่ม window ที่โหวตล้มของเหตุการณ์นี้ (ดูหัวข้อ "ผล AI") |
 | | `age_ms` | uint32 | ล้มมาแล้วกี่ ms (นับตอนส่งแต่ละรอบ) |
-| | `batt_pct` | uint8 | |
+| | `batt_pct` | uint8 | สงวนไว้ ส่ง 0 |
 | | `imu` | int16 ×6 | ค่า IMU **ที่จุด peak** (sample ที่ \|a\| สูงสุด) ของ window เดียวกับที่ให้ `conf` (ค่าตอนเกิดเหตุ ไม่ใช่ตอนส่ง) |
 | FALL_CANCELLED | `conf` | uint8 | ไว้ดูว่าโมเดลจับผิดที่ความมั่นใจเท่าไร |
 | | `age_ms` | uint32 | |
 | | `imu` | int16 ×6 | เหมือน FALL_CONFIRMED (ค่าที่จุด peak ตอนโมเดลทายว่าล้ม) ไว้ดูว่าท่าไหนที่โมเดลจับผิด |
-| SOS | `hr`, `spo2`, `age_ms`, `batt_pct` | | เหมือน FALL_CONFIRMED แต่ไม่มี `conf` |
-| POWER_OFF | `batt_pct` | uint8 | กล่องจะไม่แจ้ง "ขาดการติดต่อ" หลังได้ packet นี้ |
+| SOS | `hr`, `spo2`, `age_ms`, `batt_pct` | | เหมือน FALL_CONFIRMED แต่ไม่มี `conf` (`batt_pct` ส่ง 0) |
+| POWER_OFF | `batt_pct` | uint8 | สงวนไว้ ส่ง 0 · กล่องจะไม่แจ้ง "ขาดการติดต่อ" หลังได้ packet นี้ |
 | MOTION | `ax`, `ay`, `az` | int16 ×3 | ความเร่ง mg (1000 = 1g) |
 | | `gx`, `gy`, `gz` | int16 ×3 | การหมุน deg/s |
+
+**ไม่มีแบต (2026-12-06)**: กำไลใช้ไฟ USB ไม่ได้ต่อแบตแล้ว จึงวัดแบตไม่ได้ `batt_pct` / `batt_mv` ยังอยู่ใน struct (ไม่เปลี่ยน `PROTO_VER` / ขนาด packet) แต่ส่ง 0 เสมอ (`BATT_ENABLED 0` ใน config ของกำไล) กล่อง**ไม่อ่าน**ค่านี้และไม่ส่ง `low_battery`
 
 กำไลเก็บ `imu` ที่จุด peak ไว้ตั้งแต่ตอน AI ตอบล้ม แล้วใส่ใน FALL_CONFIRMED หรือ FALL_CANCELLED ที่ตามมา ช่วงนับถอยหลังไม่ส่งอะไร
 
@@ -132,7 +134,7 @@ node จำลองส่ง `flags` = 0 จึงขึ้นไปแค่ `
 
 **กฎ**
 - กล่องตอบ ACK ทุก packet แม้เป็น packet ซ้ำ แต่ถ้า `seq` ซ้ำกับครั้งก่อน**ของ node เดียวกัน** จะไม่เริ่ม alarm ใหม่และไม่ publish shadow (กันจุดซ้ำใน Feed ดู netpie-schema.md หัวข้อ "1 packet = 1 message")
-- กล่องเก็บ `last_seq` (กันรับซ้ำ), `last_seen` (จับขาดการติดต่อ), สถานะ online/power_off และ flag แบตต่ำ แยกต่อ `node_id`
+- กล่องเก็บ `last_seq` (กันรับซ้ำ), `last_seen` (จับขาดการติดต่อ), และสถานะ online/power_off แยกต่อ `node_id`
 - ผู้รับ ACK ต้องเช็ค `node_id` ใน ACK ว่าตรงกับตัวเอง (บอร์ดจำลองที่เล่นหลาย node ได้ ACK กลับ MAC เดียวกัน)
 - คำสั่งเตือนยา (`cmd` bit0) ส่งให้ทุก node, alarm ล้มถูกเคลียร์ (bit1) ส่งให้ node ที่เกิดเหตุ
 - เตือนยาไปถึงกำไลผ่าน ACK ของ STATUS จึงช้าได้สูงสุด ~60 วิ (ยอมรับได้ เพราะกล่องเตือนเองทันที)
@@ -161,7 +163,7 @@ node จำลองส่ง `flags` = 0 จึงขึ้นไปแค่ `
 | STATUS_INTERVAL | 60 วิ |
 | NODE_TIMEOUT | 180 วิ (ไม่ได้ packet ใดๆ เกินนี้ = ขาดการติดต่อ, นับแยกต่อ node) |
 | MAX_NODES | 8 (ขนาด array คงที่ของตาราง node ในกล่อง ใช้แทน malloc กัน memory fragmentation ไม่ใช่ช่วงของ id ข้อมูลต่อ node ~20–30 bytes จึงเพิ่มได้อีกมาก) |
-| LOW_BATT_PERCENT | 20 |
+| LOW_BATT_PERCENT | 20 (ไม่ใช้แล้ว กำไลไม่มีแบต ยังอยู่ใน `protocol.h` เพื่อไม่ต้องแก้ library) |
 | FALL_COUNTDOWN | 15 วิ |
 | SOS_HOLD / POWER_OFF_HOLD | 3 วิ / 10 วิ |
 | ACK_TIMEOUT | 200 ms |

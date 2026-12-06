@@ -10,7 +10,7 @@
 | gateway: ชื่อ `PKT_*` / field `node<n>_*` / `box_*` ตาม schema | พสิษฐ์ | แก้โค้ดแล้ว รอ compile + เทส |
 | gateway: shadow 1 packet = 1 message, `node<n>_state`, IMU / conf ตาม `flags` | พสิษฐ์ | แก้โค้ดแล้ว รอเทส |
 | gateway: `box_alarm_nodes` หลาย node + คืนค่าตอนรีบูต | พสิษฐ์ | แก้โค้ดแล้ว รอเทส |
-| gateway: กลอน SG90 + กดปุ่มค้าง 3 วิ + `box_locked` (M2) | พสิษฐ์ | แก้โค้ดแล้ว รอต่อ servo (GPIO13) + เทส |
+| gateway: กลอน SG90 + กดปุ่มค้าง 3 วิ + `box_locked` (M2) | พสิษฐ์ | แก้โค้ดแล้ว รอต่อ servo (GPIO14) + เทส |
 | gateway: 4 FreeRTOS task (E1), ISR ปุ่ม / reed (E2), MQTT TLS 1884 (E5) | พสิษฐ์ | แก้โค้ดแล้ว รอเทส + เช็ค stack ด้วยคำสั่ง `?` |
 | gateway: ใส่ root CA ของ NETPIE ใน `secrets.h` (E5 เต็ม 2 คะแนน) | พสิษฐ์ | ยังไม่ทำ |
 | `espnow_link`: `pendingCmd` แยกต่อ node + mutex `ack_cmd` | คณิต | ยังไม่ทำ (ตอนนี้คำสั่งไปกับ ACK ของ node ไหนก็ได้ที่ส่งมาก่อน) |

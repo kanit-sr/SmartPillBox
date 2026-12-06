@@ -2,8 +2,8 @@
 // พิมพ์ค่าเซนเซอร์ทุก 1 วิ / คำสั่งใน Serial: r g b = สลับไฟ LED, z = buzzer 200ms
 #include <DHT.h>
 
-#define PIN_REED    4
-#define PIN_BUTTON  16  // RX2
+#define PIN_REED    13  // reed ↔ GND, pull-up ภายใน (ฝาปิด = 0, ฝาเปิด = 1)
+#define PIN_BUTTON  4   // ปุ่ม ↔ GND, pull-up ภายใน
 #define PIN_BUZZER  17  // TX2
 #define PIN_TRIG    5
 #define PIN_ECHO    18
@@ -39,7 +39,7 @@ void showLed() {
 
 void setup() {
   Serial.begin(115200);
-  pinMode(PIN_REED, INPUT);
+  pinMode(PIN_REED, INPUT_PULLUP);
   pinMode(PIN_BUTTON, INPUT_PULLUP);
   pinMode(PIN_BUZZER, OUTPUT);
   pinMode(PIN_TRIG, OUTPUT);

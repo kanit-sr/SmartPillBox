@@ -4,7 +4,7 @@
 
 // ---------- ขา GPIO (ESP32 DevKit) ----------
 #define PIN_REED     13   // mini reed switch (ฝากล่อง) ใช้ interrupt
-#define PIN_BUTTON   34   // ปุ่มกล่อง (กด = LOW) ใช้ interrupt — GPIO34 เป็น input-only ไม่มี pull-up ภายใน ต้องใส่ R 10k ไป 3.3V เอง
+#define PIN_BUTTON   4    // ปุ่มกล่อง ต่อ GPIO4 กับ GND (กด = LOW) ใช้ interrupt + pull-up ภายใน
 #define PIN_BUZZER   17   // active buzzer (HIGH = ดัง)
 #define PIN_TRIG     5    // HC-SR04 Trig
 #define PIN_ECHO     18   // HC-SR04 Echo (ผ่าน voltage divider 5V → 3.3V)
@@ -12,7 +12,8 @@
 #define PIN_LED_R    21   // RGB LED (HIGH = ติด)
 #define PIN_LED_G    22
 #define PIN_LED_B    23
-#define PIN_SERVO    4    // SG90 สายสัญญาณ (ส้ม) ไฟเลี้ยง servo ใช้ 5V แยก, GND ร่วมกับบอร์ด
+#define PIN_SERVO    14   // SG90 สายสัญญาณ (ส้ม), ไฟเลี้ยงจาก 5V (VIN) GND ร่วมกับบอร์ด
+                          // ห้ามใช้ GPIO34–39 (input-only ส่ง PWM ไม่ได้) และ GPIO12 (strapping pin บูตไม่ขึ้น)
 
 // reed ต่อระหว่าง GPIO13 กับ GND + pull-up ภายใน: มีแม่เหล็ก (ฝาปิด) = LOW, ไม่มี (ฝาเปิด) = HIGH
 // ถ้าต่อ reed ไป 3.3V แทน GND ให้เปลี่ยนเป็น INPUT_PULLDOWN และ REED_OPEN_LEVEL LOW

@@ -40,6 +40,6 @@
 - protocol version / node_id / MAC / sensor flags — รอกรอก
 - gateway และ sensor firmware revision / model hash — รอกรอก
 - DEMO_FAST / NTP พร้อมเมื่อใด / timezone — รอกรอก
-- SG90 GPIO13 / มุมล็อก-ปลด / ไฟเลี้ยง / ฝาเริ่มต้น — รอกรอก
+- SG90 GPIO14 / มุมล็อก-ปลด / ไฟเลี้ยง / ฝาเริ่มต้น — รอกรอก
 - หน้า HTML หรือ NETPIE Console / schema ที่ deploy จริง / Feed fields — รอกรอก
 - คิว RAM, event ID และ boot/session ก่อน-หลัง reboot — รอกรอก

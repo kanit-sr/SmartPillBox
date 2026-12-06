@@ -1,7 +1,7 @@
 # 3. Gateway & Cloud (กล่องยา) — พสิษฐ์
 
 
-ESP32 DevKit + Reed + DHT11 + Ultrasonic + RGB LED + Buzzer + ปุ่ม + servo SG90 (กลอนฝา, GPIO13)
+ESP32 DevKit + Reed + DHT11 + Ultrasonic + RGB LED + Buzzer + ปุ่ม + servo SG90 (กลอนฝา, GPIO14) · ปุ่ม GPIO4 · reed GPIO13
 
 | ไฟล์ | หน้าที่ |
 |---|---|

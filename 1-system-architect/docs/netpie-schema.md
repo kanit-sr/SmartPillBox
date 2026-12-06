@@ -55,7 +55,7 @@
 - จุดนั้นใน Feed ถูกบันทึกตามเวลาที่ NETPIE ได้รับ message ช้ากว่าเวลาล้มจริงประมาณ 15 วิ (ช่วงนับถอยหลัง) หรือมากกว่านั้นถ้ากำไลส่งไม่ถึงกล่องอยู่พักหนึ่ง ตอนวิเคราะห์ให้ถือว่าเหตุเกิดก่อนเวลาในแถว ~15 วิ
 - เวลาเกิดเหตุจริงอยู่ใน `ts` ของ event (`fall_confirmed` / `fall_cancelled` / `sos`) ที่กล่องคำนวณจาก เวลาปัจจุบัน − `age_ms` และใช้ในข้อความ LINE ด้วย `age_ms` ไม่ขึ้น shadow / Feed (ไม่มี Datatag เหลือ และ event ไม่ถูกเก็บย้อนหลัง)
 - กล่องเลือกส่ง field ตาม `flags` ของ node ([message-format.md](message-format.md) หัวข้อ "กล่องเลือก field ที่ส่งขึ้น cloud ตาม `flags`") node จำลอง (`flags` = 0) จึงมีแค่ `node<n>_state` กับ `node<n>_online`
-- ไม่มี `batt_<n>` และ `node_last_seen_<n>` ใน shadow แล้ว กล่องยังเก็บไว้ในตาราง node เพื่อใช้ส่ง `low_battery` / `node_offline` และ LINE ตามปกติ
+- ไม่มี `batt_<n>` และ `node_last_seen_<n>` ใน shadow: กำไลไม่มีแบต (ใช้ไฟ USB, 2026-12-06) จึงไม่มีข้อมูลแบตและไม่มี `low_battery`, ส่วน `last_seen` กล่องเก็บไว้ในตาราง node เพื่อใช้ส่ง `node_offline` และ LINE ตามปกติ
 - widget บน NETPIE dashboard ต้องเพิ่มเองต่อ node
 
 **`node<n>_state`** (ตัวเลข เพื่อให้ Feed ทำกราฟได้ dashboard แปลงเป็นข้อความเอง)
@@ -147,9 +147,8 @@ topic: `@msg/spb/event` ทุก event ใช้รูปแบบเดีย�
 | fall_cancelled | `conf` |
 | fall_acknowledged | `by` ("button" / "dashboard"), `after_s` (`node` = node ที่เกิดเหตุ) |
 | sos | `hr`, `spo2` |
-| low_battery | `batt` |
 | node_offline | `last_seen` |
-| node_power_off | `batt` |
+| node_power_off | `{}` (ว่าง, ไม่มีข้อมูลแบตแล้ว) |
 | storage_warn | `temp`, `hum` |
 | emergency_unlock | `in_slot` (true = อยู่ในเวลายาอยู่แล้ว, false = เปิดนอกเวลา) |
 
@@ -180,7 +179,6 @@ body: `{"to": LINE_TO, "messages": [{"type": "text", "text": "..."}]}`
 | fall_unanswered (alarm ล้มครบ 10 นาที) | ⚠️ ยังไม่มีคนรับเหตุล้ม (ผ่านไป 10 นาที) |
 | fall_acknowledged | ✅ มีคนรับเหตุแล้ว เวลา 08:07 |
 | pill_missed | 💊 ยังไม่ได้กินยามื้อ 08:00 (เลยมา 30 นาที) |
-| low_battery | 🔋 แบตกำไล #1 เหลือ 18% กรุณาชาร์จ |
 | node_offline | 📡 กำไล #1 ขาดการติดต่อตั้งแต่ 14:20 |
 | storage_warn | 🌡️ ที่เก็บยาร้อน/ชื้นเกิน 32°C ความชื้น 85% |
 

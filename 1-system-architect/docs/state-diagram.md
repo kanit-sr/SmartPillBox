@@ -57,7 +57,7 @@ stateDiagram-v2
 
 | task | priority | stack | หน้าที่ |
 |---|---|---|---|
-| `link_task` | 4 | 4 KB | รอ `rx_queue` (timeout 1 วิ ไว้เช็ค node timeout), กันซ้ำด้วย `seq`, อัปเดตตาราง node, **ตอบ ACK ทันที** (อ่าน bit คำสั่งจาก mutex `ack_cmd`), ส่ง field ของ node ไป `net_queue`, เหตุล้ม / SOS / ยกเลิกไป `alarm_queue`, event ของ node (`fall_*`, `sos`, `low_battery`, `node_offline`, `node_power_off`) ไป `net_queue` + `line_queue` |
+| `link_task` | 4 | 4 KB | รอ `rx_queue` (timeout 1 วิ ไว้เช็ค node timeout), กันซ้ำด้วย `seq`, อัปเดตตาราง node, **ตอบ ACK ทันที** (อ่าน bit คำสั่งจาก mutex `ack_cmd`), ส่ง field ของ node ไป `net_queue`, เหตุล้ม / SOS / ยกเลิกไป `alarm_queue`, event ของ node (`fall_*`, `sos`, `node_offline`, `node_power_off`) ไป `net_queue` + `line_queue` |
 | `box_task` | 3 | 4 KB | รอบละ ~50 ms: ปุ่ม / reed จาก `btn_queue` (debounce + กดสั้น / กดค้าง), DHT11 ทุก 2 วิ, ultrasonic, ตารางยา (หัวข้อ 2), fall alarm (หัวข้อ 1), กลอน (2.1), LED / buzzer (หัวข้อ 3), คำสั่งจาก `cmd_queue`, อัปเดต `box_*` ใน mutex `box_snapshot`, event ของกล่องไป `net_queue` + `line_queue` |
 | `netpie_task` | 2 | 8 KB | MQTT over TLS (port 1884): publish จาก `net_queue` (shadow = field ของ node + `box_*` จาก `box_snapshot` ใน message เดียว, event ผ่าน `store_forward`), subscribe คำสั่ง / shadow updated → `cmd_queue`, `@shadow/data/get` ตอนบูต, NTP |
 | `LINE_task` | 1 | 8 KB | ดึงข้อความจาก `line_queue` ส่ง HTTPS ทีละอัน, ส่งไม่ได้ค้างไว้ (peek แล้วค่อยลบเมื่อส่งสำเร็จ), ส่งช้ากว่า `ts` เกิน 1 นาทีต่อท้าย "(ส่งช้า เกิดเมื่อ ...)" |
@@ -119,6 +119,8 @@ stateDiagram-v2
 - `box_state` ใน shadow ไม่มีค่า muted: ตอน PILL_MUTED ส่ง `pill_remind`
 
 ### 2.1 กลอนฝา (servo SG90, actuator ของ M2)
+
+ขาของกล่อง (ESP32 DevKit, 2026-12-06): **servo GPIO14** (ไฟเลี้ยง 5V จาก VIN, GND ร่วม), **ปุ่ม GPIO4**, **reed GPIO13** (ปุ่ม / reed ต่อลง GND ใช้ pull-up ภายใน) ห้ามต่อ servo ที่ GPIO34–39 (input-only) หรือ GPIO12 (strapping pin)
 
 ```mermaid
 stateDiagram-v2
@@ -185,4 +187,4 @@ stateDiagram-v2
 - packet ทุกชนิดจากกำไลนับเป็น "เห็น" (อัปเดต `last_seen` ของ node นั้น) ไม่ใช่แค่ STATUS
 - `node<n>_online` ใน shadow = `true` เฉพาะ ONLINE, NODE_OFFLINE และ NODE_POWER_OFF เป็น `false` ทั้งคู่ (แยกกันด้วย `node<n>_state`: 4 = ปิดเครื่อง)
 - กล่องรีบูต: node ใน `box_nodes` ของ shadow เริ่มที่ ONLINE โดย `last_seen` = เวลาบูต ยกเว้น `node<n>_state` = 4 เริ่มที่ NODE_POWER_OFF (กฎเต็มในหัวข้อ "กล่องรีบูต" ของ [netpie-schema.md](netpie-schema.md))
-- `low_battery` ส่งครั้งเดียวเมื่อ `batt_pct` < `LOW_BATT_PERCENT` และส่งได้อีกครั้งหลังแบตกลับมา ≥ `LOW_BATT_PERCENT`
+- ไม่มี `low_battery` แล้ว (กำไลใช้ไฟ USB ไม่มีแบต 2026-12-06) กล่องไม่อ่าน `batt_pct` ใน packet
