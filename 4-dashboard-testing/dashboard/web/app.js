@@ -3,6 +3,7 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const C = window.SPB;
+  const mockPage = location.pathname === '/mock';
   const dateFormat = new Intl.DateTimeFormat('th-TH', { timeZone: 'Asia/Bangkok', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const clockFormat = new Intl.DateTimeFormat('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', second: '2-digit' });
   const stateNames = { idle: 'กล่องยาพร้อมทำงาน', pill_remind: 'ถึงเวลาเตือนรับยา', pill_escalate: 'ยังไม่ได้รับยาตามเวลาที่กำหนด', fall_alarm: 'แจ้งเตือนการล้ม — กรุณาตรวจสอบ', storage_warn: 'กล่องแจ้งเตือนสภาพการเก็บยา', sos: 'มีการขอความช่วยเหลือ SOS' };
@@ -21,6 +22,7 @@
     text('schedule-feedback', '');
   }
   async function api(path, body) {
+    if (mockPage) throw new Error('หน้า Mock Data ใช้เฉพาะข้อมูลจำลอง');
     const response = await fetch('/api/' + path, {
       method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin',
       headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
@@ -84,7 +86,7 @@
     const battery = C.metric(shadow, 'batt', selected);
     $('battery-fill').style.width = `${battery ?? 0}%`;
     text('battery-note', battery === null ? 'ไม่มีข้อมูลแบตเตอรี่' : battery <= 20 ? 'แบตเตอรี่เหลือน้อย' : 'แบตเตอรี่คงเหลือ');
-    text('gateway-status', `กล่องยา: ${gateway === true ? 'เชื่อม NETPIE' : gateway === false ? 'ออฟไลน์' : 'ยังยืนยันไม่ได้'}`);
+    text('gateway-status', demo ? 'กล่องยาจำลอง' : `กล่องยา: ${gateway === true ? 'เชื่อม NETPIE' : gateway === false ? 'ออฟไลน์' : 'ยังยืนยันไม่ได้'}`);
     const boxState = shadow.box_state;
     text('state-title', stateNames[boxState] || 'ยังไม่มีสถานะกล่องยา');
     const alarmNodes = C.alarmNodes(shadow);
@@ -225,7 +227,7 @@
     finally { $('schedule-submit').disabled = false; }
   });
   $('clear-alarm').addEventListener('click', async () => {
-    if (!confirm('รับเหตุและส่งคำสั่งหยุด alarm ที่กล่องยา?')) return;
+    if (!confirm(mode === 'demo' ? 'เคลียร์การแจ้งเตือนจำลอง?' : 'รับเหตุและส่งคำสั่งหยุด alarm ที่กล่องยา?')) return;
     const current = generation;
     pendingAlarm = { at: Date.now(), node: C.alarmNodes(shadow)[0], accepted: false }; render();
     try {
@@ -245,5 +247,43 @@
   });
   document.querySelectorAll('nav a').forEach(link => link.addEventListener('click', () => { document.querySelectorAll('nav a').forEach(a => a.classList.remove('active')); link.classList.add('active'); }));
   text('today', new Intl.DateTimeFormat('th-TH', { timeZone: 'Asia/Bangkok', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date()));
-  demoStart();
+  if (mockPage) {
+    document.title = 'Mock Data · SmartPillBox';
+    text('page-heading', 'แดชบอร์ดข้อมูลจำลอง');
+    text('page-subtitle', 'ทดลองดูข้อมูลกำไล เหตุการณ์ และแก้ตารางยาในหน้านี้');
+    text('schedule-source', 'เวลาจากชุดข้อมูลจำลอง');
+    text('schedule-help', 'การเปลี่ยนแปลงใช้เฉพาะหน้านี้ รีโหลดเพื่อกลับไปใช้ตารางตัวอย่าง');
+    $('page-switch').href = '/';
+    text('page-switch', 'กลับหน้า NETPIE');
+    $('open-settings').hidden = true;
+    $('connect-top').hidden = true;
+    $('edit-schedule').disabled = true;
+    text('source-badge', 'DEMO · ข้อมูลจำลอง');
+    text('connection-label', 'กำลังอ่านชุดข้อมูลตัวอย่าง');
+    fetch('/mock-data.json').then(response => {
+      if (!response.ok) throw new Error();
+      return response.json();
+    }).then(fixture => {
+      shadow = C.shadowData(fixture.shadow_update);
+      gateway = true;
+      lastRead = Date.now();
+      for (const event of fixture.events) log.add(event, lastRead);
+      addSamples(lastRead);
+      render();
+    }).catch(() => showNotice('อ่านชุดข้อมูลจำลองไม่สำเร็จ กรุณารีโหลดหน้า'));
+  } else if (location.protocol === 'http:' && location.hash !== '#demo') {
+    text('connection-label', 'กำลังเชื่อมต่อ NETPIE…');
+    const startupControls = ['open-settings', 'connect-top', 'edit-schedule'];
+    startupControls.forEach(id => { $(id).disabled = true; });
+    api('connect', { configured: true }).then(data => {
+      mode = 'live'; accept(data); scheduleNext();
+    }).catch(error => {
+      demoStart();
+      showNotice(`เชื่อมต่อ NETPIE ไม่สำเร็จ: ${error.message} · กดเชื่อมต่อ NETPIE เพื่อลองอีกครั้ง`);
+    }).finally(() => {
+      startupControls.forEach(id => { $(id).disabled = false; });
+    });
+  } else {
+    demoStart();
+  }
 })();

@@ -5,7 +5,9 @@ const path = require('node:path');
 const vm = require('node:vm');
 const C = require('../core.js');
 
-function browser() {
+const mockFixture = JSON.parse(fs.readFileSync(path.join(__dirname, '../../mock-data.json'), 'utf8'));
+
+function browser(hash = '#demo', pathname = '/', fixture = mockFixture) {
   const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
   assert.doesNotMatch(html.match(/<input id="schedule-input"[^>]*>/)[0], /\brequired\b/);
   const elements = new Map([...html.matchAll(/id="([^"]+)"/g)].map(([, id]) => [id, {
@@ -27,16 +29,17 @@ function browser() {
   const requests = [];
   const context = {
     window: { SPB: C }, Intl, Date, Map, Set, JSON, Math, Number, String, Object, Array,
-    location: { protocol: 'http:' }, AbortSignal: { timeout() {} },
+    location: { protocol: 'http:', hash, pathname }, AbortSignal: { timeout() {} },
     Option: function (label, value) { return { label, value }; },
     confirm: () => true, setTimeout: () => 1, clearTimeout() {},
     document: {
       getElementById: element, querySelectorAll: () => [],
       createElement: () => ({ append() {}, click() {}, className: '', textContent: '' }),
     },
-    fetch: async (url, options) => {
+    fetch: async (url, options = {}) => {
       const body = options.body ? JSON.parse(options.body) : undefined;
       requests.push({ url, body });
+      if (url === '/mock-data.json') return { ok: true, json: async () => structuredClone(fixture) };
       if (url.endsWith('/schedule')) snapshot.shadow.data.box_schedule = body.schedule;
       if (url.endsWith('/command') && commandError) return { ok: false, json: async () => ({ error: 'rejected' }) };
       if (url.endsWith('/command')) {
@@ -56,8 +59,36 @@ function browser() {
   };
 }
 
-test('normal entry renders demo and connects current multi-node fixture', async () => {
+test('normal entry connects using the server credentials before showing live data', async () => {
+  const b = browser('');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(b.requests, [{ url: '/api/connect', body: { configured: true } }]);
+  assert.match(b.element('source-badge').textContent, /NETPIE/);
+});
+
+test('mock page uses only its local fixture, including when editing or acknowledging an alarm', async () => {
+  const fixture = structuredClone(mockFixture);
+  fixture.shadow_update.data.box_state = 'fall_alarm';
+  fixture.shadow_update.data.box_alarm_nodes = [1];
+  const b = browser('#events', '/mock', fixture);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(b.element('source-badge').textContent, /DEMO/);
+  assert.equal(b.element('page-switch').href, '/');
+  assert.equal(b.element('connect-top').hidden, true);
+  assert.equal(b.element('node-select').children.length, 3);
+  assert.equal(b.element('event-count').textContent, '12 รายการ');
+  assert.equal(b.element('clear-alarm').disabled, false);
+  await b.click('clear-alarm');
+  assert.equal(b.element('clear-alarm').disabled, true);
+  b.element('schedule-input').value = '09:15';
+  await b.submit('schedule-form');
+  assert.equal(b.element('schedule-list').children[0].textContent, '09:15');
+  assert.deepEqual(b.requests.map(r => r.url), ['/mock-data.json']);
+});
+
+test('explicit demo renders offline and can connect to the current multi-node fixture', async () => {
   const b = browser();
+  assert.equal(b.requests.length, 0);
   assert.equal(b.element('hr').textContent, '78');
   assert.equal(b.element('batt').textContent, '—');
   const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, '../../mock-data.json'), 'utf8'));

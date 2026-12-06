@@ -5,6 +5,7 @@ Credentials remain in server memory for at most eight hours, or until disconnect
 """
 import argparse
 import json
+import os
 import re
 import secrets
 import threading
@@ -18,6 +19,7 @@ from urllib.request import Request, build_opener, HTTPRedirectHandler
 ROOT = Path(__file__).resolve().parent
 NETPIE = "https://api.netpie.io/v2/device"
 ASSETS = {"/": ("index.html", "text/html"), "/index.html": ("index.html", "text/html"),
+          "/mock": ("index.html", "text/html"), "/mock-data.json": ("../mock-data.json", "application/json"),
           "/styles.css": ("styles.css", "text/css"), "/core.js": ("core.js", "text/javascript"),
           "/app.js": ("app.js", "text/javascript")}
 SESSIONS = {}
@@ -29,6 +31,25 @@ class APIError(Exception):
     def __init__(self, message, status=502):
         super().__init__(message)
         self.status = status
+
+
+def read_device_credentials(path):
+    """Read only the dashboard keys from dotenv assignments or firmware-style defines."""
+    values = {}
+    try:
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
+    except FileNotFoundError:
+        return None
+    for line in lines:
+        match = re.fullmatch(
+            r"""\s*(?:\#define\s+|export\s+)?"""
+            r"""(NETPIE_CLIENT_ID|NETPIE_TOKEN)(?:\s*=\s*|\s+)"""
+            r"""(["']?)([A-Za-z0-9_.-]{1,256})\2\s*(?:(?:\#|//).*)?""", line)
+        if match:
+            values[match[1]] = match[3]
+    if "NETPIE_CLIENT_ID" in values and "NETPIE_TOKEN" in values:
+        return values["NETPIE_CLIENT_ID"], values["NETPIE_TOKEN"]
+    return None
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -162,6 +183,10 @@ class Handler(BaseHTTPRequestHandler):
                 raise APIError("Expected a JSON object", 400)
             if self.path == "/api/connect":
                 values = (body.get("client_id"), body.get("token"))
+                if body == {"configured": True}:
+                    values = getattr(self.server, "device_credentials", None)
+                    if not values:
+                        raise APIError("ไม่พบ Client ID และ Token ของ NETPIE ในการตั้งค่าเซิร์ฟเวอร์", 400)
                 if any(not isinstance(v, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,256}", v) for v in values):
                     raise APIError("Client ID หรือ Token ไม่ถูกต้อง", 400)
                 data = snapshot(values)  # Do not replace an existing working session on failure.
@@ -197,8 +222,16 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8080)
+    parser.add_argument("--configured-device", action="store_true",
+                        help="Enable local dashboard login using NETPIE_CLIENT_ID and NETPIE_TOKEN")
     args = parser.parse_args()
     server = LocalServer(("127.0.0.1", args.port), Handler)
+    if args.configured_device:
+        server.device_credentials = (os.environ.pop("NETPIE_CLIENT_ID", ""), os.environ.pop("NETPIE_TOKEN", ""))
+        if not all(server.device_credentials):
+            parser.error("--configured-device requires NETPIE_CLIENT_ID and NETPIE_TOKEN")
+    else:
+        server.device_credentials = read_device_credentials(ROOT.parents[2] / ".env")
     print(f"SmartPillBox dashboard: http://127.0.0.1:{server.server_port}", flush=True)
     print("Local access only. Press Ctrl+C to stop and discard credentials.", flush=True)
     try:
