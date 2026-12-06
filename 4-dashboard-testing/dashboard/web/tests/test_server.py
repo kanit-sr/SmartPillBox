@@ -6,12 +6,26 @@ import importlib.util
 import json
 from pathlib import Path
 import threading
+import tempfile
 import unittest
 from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("dashboard_server", Path(__file__).resolve().parents[1] / "server.py")
 server = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(server)
+
+
+class DeviceCredentialsTests(unittest.TestCase):
+    def test_reads_project_defines_and_dotenv_assignments(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / ".env"
+            self.assertIsNone(server.read_device_credentials(path))
+            for lines in ('#define NETPIE_CLIENT_ID "my-id"\n#define NETPIE_TOKEN "my-token"',
+                          "NETPIE_CLIENT_ID=my-id\nNETPIE_TOKEN='my-token' # device"):
+                path.write_text(lines, encoding="utf-8-sig")
+                self.assertEqual(server.read_device_credentials(path), ("my-id", "my-token"))
+            path.write_text("NETPIE_CLIENT_ID=my-id", encoding="utf-8")
+            self.assertIsNone(server.read_device_credentials(path))
 
 
 class ServerTests(unittest.TestCase):
@@ -56,10 +70,14 @@ class ServerTests(unittest.TestCase):
         return headers["Set-Cookie"].split(";")[0]
 
     def test_static_assets_and_no_source_or_path_traversal(self):
-        for path in ["/", "/styles.css", "/app.js", "/core.js"]:
+        for path in ["/", "/mock", "/styles.css", "/app.js", "/core.js"]:
             self.assertEqual(self.request("GET", path)[0], 200)
         for path in ["/server.py", "/../mock-data.json", "/api/credentials"]:
             self.assertEqual(self.request("GET", path)[0], 404)
+        status, _, raw = self.request("GET", "/mock-data.json")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(raw)["shadow_update"]["data"]["box_nodes"], [1, 2, 3])
+        self.netpie.assert_not_called()
 
     def test_connect_and_read_without_credentials_in_response(self):
         cookie = self.connect()

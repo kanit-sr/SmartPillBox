@@ -1,5 +1,7 @@
 # Test Plan
 
+เมื่อลงมือทดสอบ ใช้ [คู่มือทีละขั้นพร้อมค่าเข้าและช่องกรอกผลรายเคส](test-run-guide.md) ประกอบแผนนี้
+
 T01–T20 เป็น functional/integration/end-to-end test ของระบบ ส่วน automated checks บนคอมและตารางจับคู่ไฟล์โค้ดอยู่ใน [code-testing.md](code-testing.md) บันทึกผลใน [test-results.md](test-results.md)
 
 ก่อนเริ่มแต่ละกรณี บันทึก Run ID, commit ของทั้งสองบอร์ด, การตั้งค่า, mode HARDWARE/MOCK และสถานะเริ่มต้นของ alarm/ตารางยา แยก log ต่อ gateway และต่อ boot/session สำหรับทดสอบ retry ต้องมี log ทั้งส่ง/รับและ ACK ไม่ใช้จำนวนข้อความบน cloud แทน packet loss ของ ESP-NOW
