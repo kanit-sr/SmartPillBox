@@ -1,0 +1,90 @@
+{
+  "started_at": "2026-12-07T18:53:35.814756+07:00",
+  "python": "3.13.7 (tags/v3.13.7:bcee1c3, Aug 14 2025, 14:15:11) [MSC v.1944 64 bit (AMD64)]",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "node": "v25.8.0",
+  "revision": "474dc9dafd0735377e20049904407cb3056f7f25",
+  "working_tree": " M .gitignore\n M .vscode/tasks.json\n M 4-dashboard-testing/dashboard/README.md\n M 4-dashboard-testing/dashboard/web/README.md\n M 4-dashboard-testing/dashboard/web/app.js\n M 4-dashboard-testing/dashboard/web/core.js\n M 4-dashboard-testing/dashboard/web/index.html\n M 4-dashboard-testing/dashboard/web/server.py\n M 4-dashboard-testing/dashboard/web/styles.css\n M 4-dashboard-testing/dashboard/web/tests/app.test.cjs\n M 4-dashboard-testing/dashboard/web/tests/test_server.py\n M 4-dashboard-testing/test/analysis.md\n M 4-dashboard-testing/test/code-testing.md\n M 4-dashboard-testing/test/demo-checklist.md\n M 4-dashboard-testing/test/evidence/README.md\n M 4-dashboard-testing/test/evidence/RUN_TEMPLATE.md\n M 4-dashboard-testing/test/field-test.md\n M 4-dashboard-testing/test/metrics.md\n M 4-dashboard-testing/test/requirement-coverage.md\n M 4-dashboard-testing/test/test-plan.md\n M 4-dashboard-testing/test/test-results.md\n M 4-dashboard-testing/test/test-run-guide.md\n M libraries/espnow_link/examples/fake_wristband/fake_wristband.ino\n?? .vscode/settings.json\n?? 4-dashboard-testing/dashboard/web/.env.logger.example\n?? 4-dashboard-testing/dashboard/web/event_log.py\n?? 4-dashboard-testing/dashboard/web/requirements.txt\n?? 4-dashboard-testing/dashboard/web/tests/test_event_log.py\n?? 4-dashboard-testing/test/evidence/2026-12-07-logger/\n?? 4-dashboard-testing/test/evidence/2026-12-07T132545-974351-offline/\n?? 4-dashboard-testing/test/evidence/2026-12-07T150857-182931-offline/\n?? 4-dashboard-testing/test/evidence/2026-12-07T185335-814756-offline/\n?? 4-dashboard-testing/test/evidence/Dashboard/\n",
+  "sha256": {
+    "4-dashboard-testing\\dashboard\\mock-data.json": "8c60c0f432c4f4da17988076a5e10902c7b5cade85cfb3364559aab9a7fa532c",
+    "4-dashboard-testing\\dashboard\\web\\app.js": "4f57ef2577be3056f9bbd72ae56182dceec277c172d6db6921fdee717e766fb9",
+    "4-dashboard-testing\\dashboard\\web\\core.js": "8736e79f46ed409f18c96be9ff169a458d82d2c838694a75ef926646183a2096",
+    "4-dashboard-testing\\dashboard\\web\\event_log.py": "06adb3d5137bf06525f8495248755f29e52cc9b7ac5d398f6aff3972d2d54551",
+    "4-dashboard-testing\\dashboard\\web\\index.html": "fdfe6be0e29201b6c2fd210969e8a79a7c3b1dd9eff5ea8fc99f9f4e561672ee",
+    "4-dashboard-testing\\dashboard\\web\\server.py": "4c17c5afddbcec5a6a5dcbb5bc8622a87189a125af64fb46f4d3e19593d88377",
+    "4-dashboard-testing\\dashboard\\web\\styles.css": "f9e899168ae26d04090cf97898ce3132c0e73dea02926a613f0e5849e81c45c4",
+    "4-dashboard-testing\\dashboard\\web\\tests\\app.test.cjs": "997ba6f81a467cb686d8395d1bb1cff097e061c554a18159b0c7957bd7765ead",
+    "4-dashboard-testing\\dashboard\\web\\tests\\core.test.cjs": "6ba0b73376f89fff9ee3046e20ced9c5f36d0e3a0c88e3269f837a20370efc33",
+    "4-dashboard-testing\\dashboard\\web\\tests\\test_event_log.py": "82e59d4c9eb50f9f672cfcbaf67734daed7a05723aa2a198f1f9d32d0fd56cbf",
+    "4-dashboard-testing\\dashboard\\web\\tests\\test_server.py": "10a9bef66513bdb3db41723fe7beb2235ada843dd1335ee77bcd71aa4f0f0d2d",
+    "4-dashboard-testing\\test\\automated\\test_validate_payloads.py": "2a450fa274de0a519ab581b616ab9645b97b1cb2f3fa0da9a08c16b111db5663",
+    "4-dashboard-testing\\test\\tools\\run_checks.py": "6588c7a4d607fec51c48a928575e192dbf73b2abdca46d97836c2ab59466cdc0",
+    "4-dashboard-testing\\test\\tools\\validate_payloads.py": "5d0adcefa2e4e54b935a87c021ae109c3997a3308481e27d87e35d835124a2fe",
+    "4-dashboard-testing\\tools\\mock_box.py": "1bc2241d2eafa7e31e943efe3f5db7c46596925bdb9028d55db22dada76c5434"
+  },
+  "checks": [
+    {
+      "name": "fixture",
+      "command": [
+        "C:\\Python313\\python.exe",
+        "-B",
+        "D:\\Embed\\Project\\SmartPillBox\\4-dashboard-testing\\test\\tools\\validate_payloads.py",
+        "--mock",
+        "D:\\Embed\\Project\\SmartPillBox\\4-dashboard-testing\\dashboard\\mock-data.json"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "checker",
+      "command": [
+        "C:\\Python313\\python.exe",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "D:\\Embed\\Project\\SmartPillBox\\4-dashboard-testing\\test\\automated",
+        "-p",
+        "test_*.py",
+        "-v"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "dashboard",
+      "command": [
+        "node",
+        "--test",
+        "D:\\Embed\\Project\\SmartPillBox\\4-dashboard-testing\\dashboard\\web\\tests\\core.test.cjs",
+        "D:\\Embed\\Project\\SmartPillBox\\4-dashboard-testing\\dashboard\\web\\tests\\app.test.cjs"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "bridge",
+      "command": [
+        "C:\\Python313\\python.exe",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "D:\\Embed\\Project\\SmartPillBox\\4-dashboard-testing\\dashboard\\web\\tests",
+        "-p",
+        "test_*.py",
+        "-v"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "mock-preview",
+      "command": [
+        "C:\\Python313\\python.exe",
+        "-B",
+        "D:\\Embed\\Project\\SmartPillBox\\4-dashboard-testing\\tools\\mock_box.py",
+        "--preview"
+      ],
+      "exit_code": 0
+    }
+  ]
+}

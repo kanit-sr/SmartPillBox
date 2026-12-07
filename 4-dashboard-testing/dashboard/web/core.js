@@ -84,7 +84,9 @@
     add(event, receivedAt = Date.now()) {
       if (!object(event) || typeof event.ev !== 'string' || !event.ev.length) return false;
       const signature = canonical(event);
-      const key = Number.isInteger(event.id) ? `id:${event.id}` : `raw:${signature}`;
+      // Database IDs remain unique when firmware event IDs restart after a reboot.
+      const key = Number.isInteger(event.record_id) ? `record:${event.record_id}` :
+        Number.isInteger(event.id) ? `id:${event.id}` : `raw:${signature}`;
       if (this.seen.has(key)) {
         if (this.seen.get(key) !== signature) this.conflicts++;
         return false;

@@ -1,0 +1,156 @@
+{
+  "_note": "MOCK protocol v2: 3 nodes and 12 independent event examples. Synthetic timestamps; no hardware measurements.",
+  "shadow_update": {
+    "data": {
+      "box_alarm_nodes": [],
+      "box_hum": 62,
+      "box_lid_open": false,
+      "box_nodes": [
+        1,
+        2,
+        3
+      ],
+      "box_person": true,
+      "box_schedule": [
+        "08:00",
+        "12:00",
+        "19:00"
+      ],
+      "box_state": "idle",
+      "box_temp": 29.5,
+      "node1_acc_x": 0.01,
+      "node1_acc_y": -0.02,
+      "node1_acc_z": 0.98,
+      "node1_conf": 91,
+      "node1_gyro_x": 1.5,
+      "node1_gyro_y": -0.8,
+      "node1_gyro_z": 0.3,
+      "node1_hr": 78,
+      "node1_online": true,
+      "node1_spo2": 97,
+      "node1_state": 0,
+      "node2_online": true,
+      "node2_state": 0,
+      "node3_online": true,
+      "node3_state": 0,
+      "box_locked": true
+    }
+  },
+  "events": [
+    {
+      "ev": "fall_confirmed",
+      "ts": 1763170980,
+      "id": 42,
+      "d": {
+        "hr": 110,
+        "spo2": 95,
+        "conf": 91
+      },
+      "node": 1
+    },
+    {
+      "ev": "fall_acknowledged",
+      "ts": 1763171040,
+      "id": 43,
+      "d": {
+        "by": "dashboard",
+        "after_s": 60
+      },
+      "node": 1
+    },
+    {
+      "ev": "fall_cancelled",
+      "ts": 1763171100,
+      "id": 44,
+      "d": {
+        "conf": 82
+      },
+      "node": 1
+    },
+    {
+      "ev": "sos",
+      "ts": 1763171160,
+      "id": 45,
+      "d": {
+        "hr": 92,
+        "spo2": 97
+      },
+      "node": 1
+    },
+    {
+      "ev": "pill_taken",
+      "ts": 1763171220,
+      "id": 46,
+      "d": {
+        "slot": "08:00",
+        "late_min": 2
+      },
+      "node": 0
+    },
+    {
+      "ev": "pill_missed",
+      "ts": 1763171280,
+      "id": 47,
+      "d": {
+        "slot": "12:00"
+      },
+      "node": 0
+    },
+    {
+      "ev": "low_battery",
+      "ts": 1763171340,
+      "id": 48,
+      "d": {
+        "batt": 19
+      },
+      "node": 1
+    },
+    {
+      "ev": "node_offline",
+      "ts": 1763171400,
+      "id": 49,
+      "d": {
+        "last_seen": 1763171210
+      },
+      "node": 1
+    },
+    {
+      "ev": "node_power_off",
+      "ts": 1763171460,
+      "id": 50,
+      "d": {
+        "batt": 63
+      },
+      "node": 1
+    },
+    {
+      "ev": "storage_warn",
+      "ts": 1763171520,
+      "id": 51,
+      "d": {
+        "temp": 33.5,
+        "hum": 85
+      },
+      "node": 0
+    },
+    {
+      "ev": "fall_unanswered",
+      "ts": 1763171580,
+      "id": 52,
+      "node": 1,
+      "d": {
+        "after_s": 600
+      }
+    },
+    {
+      "ev": "emergency_unlock",
+      "ts": 1763171640,
+      "id": 53,
+      "node": 0,
+      "d": {
+        "in_slot": false
+      }
+    }
+  ]
+}
+

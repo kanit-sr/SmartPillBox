@@ -26,12 +26,18 @@ function browser(hash = '#demo', pathname = '/', fixture = mockFixture) {
   element('event-filter').value = 'all';
   let snapshot = { shadow: { data: {} }, gateway_online: true };
   let commandError = false;
+  let eventData, exportData, eventError = false;
+  const blobs = [], timers = new Map();
+  let timerId = 0;
   const requests = [];
   const context = {
     window: { SPB: C }, Intl, Date, Map, Set, JSON, Math, Number, String, Object, Array,
     location: { protocol: 'http:', hash, pathname }, AbortSignal: { timeout() {} },
     Option: function (label, value) { return { label, value }; },
-    confirm: () => true, setTimeout: () => 1, clearTimeout() {},
+    Blob, URL: { createObjectURL(blob) { blobs.push(blob); return 'blob:test'; }, revokeObjectURL() {} },
+    confirm: () => true,
+    setTimeout(fn, delay) { timers.set(++timerId, { fn, delay }); return timerId; },
+    clearTimeout(id) { timers.delete(id); },
     document: {
       getElementById: element, querySelectorAll: () => [],
       createElement: () => ({ append() {}, click() {}, className: '', textContent: '' }),
@@ -40,18 +46,25 @@ function browser(hash = '#demo', pathname = '/', fixture = mockFixture) {
       const body = options.body ? JSON.parse(options.body) : undefined;
       requests.push({ url, body });
       if (url === '/mock-data.json') return { ok: true, json: async () => structuredClone(fixture) };
+      if (url === '/api/events' || url === '/api/events/export') return {
+        ok: !eventError, json: async () => eventError ? { error: 'recorder unavailable' } :
+          structuredClone(url.endsWith('/export') ? exportData : eventData)
+      };
       if (url.endsWith('/schedule')) snapshot.shadow.data.box_schedule = body.schedule;
       if (url.endsWith('/command') && commandError) return { ok: false, json: async () => ({ error: 'rejected' }) };
       if (url.endsWith('/command')) {
         snapshot.shadow.data.box_alarm_nodes = [];
         snapshot.shadow.data.box_state = 'idle';
       }
-      return { ok: true, json: async () => structuredClone(snapshot) };
+      return { ok: true, json: async () => structuredClone({ ...snapshot, ...(eventData ? { event_log: eventData } : {}) }) };
     },
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../app.js'), 'utf8'), context);
   return {
-    element, requests,
+    element, requests, blobs,
+    loadEvents(data, exported = data) { eventData = data; exportData = exported; },
+    rejectEvents() { eventError = true; },
+    async eventTick() { const entry = [...timers.values()].find(t => t.delay === 3000); assert.ok(entry); await entry.fn(); },
     async submit(id) { await element(id).handlers.submit({ preventDefault() {} }); },
     async click(id) { await element(id).handlers.click(); },
     load(data, online = true) { snapshot = { shadow: { data: structuredClone(data) }, gateway_online: online }; },
@@ -64,6 +77,39 @@ test('normal entry connects using the server credentials before showing live dat
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(b.requests, [{ url: '/api/connect', body: { configured: true } }]);
   assert.match(b.element('source-badge').textContent, /NETPIE/);
+});
+
+test('stored events survive a new page and reused firmware IDs; export gets full server history', async () => {
+  const events = [2, 1].map(record_id => ({ ev: 'sos', id: 1, record_id, node: 1, ts: 1796600000 + record_id, received_at: 1000, d: {} }));
+  const data = { events, total: 505, status: { message: 'recording' } };
+  const fullExport = { source: 'live', events: Array.from({ length: 505 }, (_, id) => ({ id })) };
+  for (let page = 0; page < 2; page++) {
+    const b = browser();
+    b.loadEvents(data, fullExport);
+    await b.submit('connect-form');
+    assert.equal(b.element('event-list').children.length, 2);
+    assert.match(b.element('event-count').textContent, /2 จาก 505/);
+    await b.click('export-events');
+    assert.equal(JSON.parse(await b.blobs[0].text()).events.length, 505);
+    assert.equal(b.requests.at(-1).url, '/api/events/export');
+    b.rejectEvents();
+    await b.eventTick();
+    assert.match(b.element('event-source').textContent, /recorder unavailable/);
+    assert.equal(b.element('event-list').children.length, 2);
+    await b.click('export-events');
+    assert.equal(b.blobs.length, 1);
+    assert.match(b.element('notice').textContent, /Export ไม่สำเร็จ/);
+  }
+});
+
+test('mock export remains labeled demo and never requests live history', async () => {
+  const b = browser('#events', '/mock');
+  await new Promise(resolve => setImmediate(resolve));
+  await b.click('export-events');
+  const result = JSON.parse(await b.blobs[0].text());
+  assert.equal(result.source, 'demo');
+  assert.equal(result.events.length, 12);
+  assert.deepEqual(b.requests.map(r => r.url), ['/mock-data.json']);
 });
 
 test('mock page uses only its local fixture, including when editing or acknowledging an alarm', async () => {
@@ -138,4 +184,43 @@ test('failed command preserves active alarm and allows deliberate retry', async 
   await b.click('clear-alarm');
   assert.equal(b.element('clear-alarm').disabled, false);
   assert.ok(b.element('notice').textContent.includes('rejected'));
+});
+
+test('chart summaries follow the selected band and do not invent missing readings', async () => {
+  const b = browser('#events', '/mock');
+  await new Promise(resolve => setImmediate(resolve));
+  const hr = mockFixture.shadow_update.data.node1_hr;
+  assert.equal(Number(b.element('chart-min').textContent), hr);
+  assert.equal(Number(b.element('chart-max').textContent), hr);
+  assert.equal(b.element('chart-empty').hidden, true);
+  assert.match(b.element('chart').innerHTML, /cx="341"/);
+  assert.doesNotMatch(b.element('chart').innerHTML, /fill="url\(#hr-area\)"/);
+  b.element('node-select').handlers.change({ target: { value: '2' } });
+  assert.equal(b.element('chart-min').textContent, '—');
+  assert.equal(b.element('chart-max').textContent, '—');
+  assert.equal(b.element('chart-empty').hidden, false);
+  assert.doesNotMatch(b.element('chart').innerHTML, /<circle|NaN|Infinity/);
+});
+
+test('chart area keeps a visible break through a disconnected reading', async () => {
+  const b = browser();
+  const data = hr => ({ box_nodes: [1], node1_hr: hr, node1_online: true, box_state: 'idle' });
+  b.load(data(70));
+  await b.submit('connect-form');
+  async function refresh(hr, online = true) {
+    b.load(data(hr), online);
+    await b.click('refresh');
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  await refresh(80);
+  await refresh(200, false);
+  assert.match(b.element('connection-card').className, /uncertain/);
+  assert.match(b.element('state-banner').className, /uncertain/);
+  await refresh(90);
+  await refresh(85);
+  const chart = b.element('chart').innerHTML;
+  assert.equal((chart.match(/fill="url\(#hr-area\)"/g) || []).length, 2);
+  assert.equal(Number(b.element('chart-min').textContent), 70);
+  assert.equal(Number(b.element('chart-max').textContent), 90);
+  assert.doesNotMatch(chart, /NaN|Infinity/);
 });

@@ -7,16 +7,22 @@
   const dateFormat = new Intl.DateTimeFormat('th-TH', { timeZone: 'Asia/Bangkok', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const clockFormat = new Intl.DateTimeFormat('th-TH', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', second: '2-digit' });
   const stateNames = { idle: 'กล่องยาพร้อมทำงาน', pill_remind: 'ถึงเวลาเตือนรับยา', pill_escalate: 'ยังไม่ได้รับยาตามเวลาที่กำหนด', fall_alarm: 'แจ้งเตือนการล้ม — กรุณาตรวจสอบ', storage_warn: 'กล่องแจ้งเตือนสภาพการเก็บยา', sos: 'มีการขอความช่วยเหลือ SOS' };
-  const eventNames = { fall_confirmed: 'ตรวจพบการล้ม', fall_acknowledged: 'มีผู้รับเหตุล้มแล้ว', fall_cancelled: 'ยกเลิกเหตุล้ม', sos: 'ขอความช่วยเหลือ SOS', pill_taken: 'รับยาแล้ว', pill_missed: 'ยังไม่ได้รับยา', low_battery: 'แบตเตอรี่ต่ำ', node_offline: 'กำไลขาดการติดต่อ', node_power_off: 'กำไลปิดเครื่อง', storage_warn: 'สภาพแวดล้อมกล่องมีการแจ้งเตือน' };
+  const eventNames = { fall_confirmed: 'ตรวจพบการล้ม', fall_acknowledged: 'มีผู้รับเหตุล้มแล้ว', fall_cancelled: 'ยกเลิกเหตุล้ม', fall_unanswered: 'ยังไม่มีผู้รับเหตุล้ม', emergency_unlock: 'ปลดล็อกฉุกเฉิน', sos: 'ขอความช่วยเหลือ SOS', pill_taken: 'รับยาแล้ว', pill_missed: 'ยังไม่ได้รับยา', low_battery: 'แบตเตอรี่ต่ำ', node_offline: 'กำไลขาดการติดต่อ', node_power_off: 'กำไลปิดเครื่อง', storage_warn: 'สภาพแวดล้อมกล่องมีการแจ้งเตือน' };
   const alerts = new Set(['fall_confirmed', 'sos', 'pill_missed', 'low_battery', 'node_offline', 'storage_warn']);
   let mode = 'demo', shadow = {}, selected = 1, gateway = null, lastRead = 0, pollMs = 15000;
   let log = new C.EventLog(), history = new Map(), fingerprints = new Map();
+  let eventInfo = null, eventTimer, exportBusy = false;
   let timer, generation = 0, pendingAlarm = null, busy = false, demoTick = 0;
-  const text = (id, value) => { $(id).textContent = value; };
+  const text = (id, value) => {
+    const element = $(id), next = String(value);
+    // Avoid announcing identical status text again on each polling cycle.
+    if (element.textContent !== next) element.textContent = next;
+  };
   const showNotice = message => { text('notice', message); $('notice').hidden = !message; };
   const valueText = value => value === null || value === undefined ? '—' : String(value);
   const when = seconds => C.numeric(seconds, 1, 8640000000000) === null ? 'ยังไม่มีเวลาเกิดเหตุ' : dateFormat.format(new Date(seconds * 1000));
   function resetData() {
+    clearTimeout(eventTimer); eventInfo = null; exportBusy = false;
     shadow = {}; gateway = null; lastRead = 0; selected = 1; pendingAlarm = null;
     log = new C.EventLog(); history = new Map(); fingerprints = new Map();
     text('schedule-feedback', '');
@@ -49,13 +55,39 @@
   function accept(data) {
     shadow = C.shadowData(data.shadow); gateway = data.gateway_online;
     lastRead = Date.now();
-    const newEvent = log.add(shadow.last_event);
+    if (data.event_log) acceptEvents(data.event_log);
+    const newEvent = data.event_log ? false : log.add(shadow.last_event);
     if (pendingAlarm?.accepted && (C.alarmCleared(shadow, gateway) ||
         (newEvent && shadow.last_event.ev === 'fall_acknowledged' && shadow.last_event.d?.by === 'dashboard' && shadow.last_event.node === pendingAlarm.node && shadow.last_event.ts * 1000 >= pendingAlarm.at - 1000))) {
       showNotice('อ่านสถานะหลังส่งคำสั่งแล้ว กล่องรายงานว่าเคลียร์ alarm แล้ว ตรวจเสียงและไฟที่อุปกรณ์ประกอบ');
       pendingAlarm = null;
     }
     addSamples(lastRead); render();
+  }
+  function acceptEvents(data) {
+    if (!Array.isArray(data.events)) throw new Error('รูปแบบประวัติเหตุการณ์ไม่ถูกต้อง');
+    eventInfo = data;
+    log = new C.EventLog();
+    for (const event of [...data.events].reverse()) log.add(event, event.received_at);
+  }
+  function startEventPolling() {
+    clearTimeout(eventTimer);
+    const current = generation;
+    eventTimer = setTimeout(async () => {
+      if (current !== generation || mode !== 'live') return;
+      try {
+        const data = await api('events');
+        if (current !== generation) return;
+        acceptEvents(data); renderEvents();
+      } catch (error) {
+        if (current === generation) {
+          eventInfo = { ...eventInfo, status: { message: `อ่านประวัติไม่สำเร็จ: ${error.message}` } };
+          renderEvents();
+        }
+      } finally {
+        if (current === generation && mode === 'live') startEventPolling();
+      }
+    }, 3000);
   }
   function render() {
     const demo = mode === 'demo';
@@ -71,6 +103,7 @@
     const state = C.nodeState(shadow, selected, gateway);
     const labels = { online: 'ออนไลน์', offline: 'ขาดการติดต่อ', power_off: 'ปิดเครื่อง', stale: 'ข้อมูลเก่า', unverified: 'รายงานว่าออนไลน์', unknown: 'ยังยืนยันไม่ได้' };
     text('node-status', labels[state]);
+    $('connection-card').className = 'metric connection-card' + (state === 'online' ? '' : ' uncertain');
     text('node-caption', `กำไล #${selected} · ${['online', 'unverified'].includes(state) ? 'ค่าล่าสุดที่อุปกรณ์รายงาน' : 'ค่าที่แสดงอาจเป็นข้อมูลเก่า โปรดตรวจการเชื่อมต่อ'}`);
     const seen = C.nodeValue(shadow, 'node_last_seen', selected);
     text('last-seen', C.numeric(seen, 1) === null ? 'ไม่มีเวลาติดต่อล่าสุดจากอุปกรณ์' : `ติดต่อล่าสุด ${when(seen)}`);
@@ -85,13 +118,14 @@
     text('spo2-note', C.metric(shadow, 'spo2', selected) === null ? 'ไม่มีข้อมูลการวัด' : 'ค่าล่าสุดที่อ่านพบ');
     const battery = C.metric(shadow, 'batt', selected);
     $('battery-fill').style.width = `${battery ?? 0}%`;
+    $('battery-fill').className = battery !== null && battery <= 20 ? 'low' : '';
     text('battery-note', battery === null ? 'ไม่มีข้อมูลแบตเตอรี่' : battery <= 20 ? 'แบตเตอรี่เหลือน้อย' : 'แบตเตอรี่คงเหลือ');
     text('gateway-status', demo ? 'กล่องยาจำลอง' : `กล่องยา: ${gateway === true ? 'เชื่อม NETPIE' : gateway === false ? 'ออฟไลน์' : 'ยังยืนยันไม่ได้'}`);
     const boxState = shadow.box_state;
     text('state-title', stateNames[boxState] || 'ยังไม่มีสถานะกล่องยา');
     const alarmNodes = C.alarmNodes(shadow);
     text('state-description', (demo ? 'สถานการณ์จำลอง · ' : gateway !== true ? 'สถานะที่บันทึกไว้ อาจไม่ใช่ปัจจุบัน · ' : '') + (alarmNodes.length ? `เหตุจากกำไล ${alarmNodes.map(id => '#' + id).join(', ')}` : 'สถานะล่าสุดที่กล่องรายงาน'));
-    $('state-banner').className = 'status-banner' + (['fall_alarm', 'sos', 'storage_warn', 'pill_escalate'].includes(boxState) ? ' alert' : '');
+    $('state-banner').className = 'status-banner' + (['fall_alarm', 'sos', 'storage_warn', 'pill_escalate'].includes(boxState) ? ' alert' : gateway !== true || boxState !== 'idle' ? ' uncertain' : '');
     $('clear-alarm').disabled = !!pendingAlarm || gateway !== true || !['fall_alarm', 'sos'].includes(boxState);
     text('clear-alarm', pendingAlarm ? 'ส่งแล้ว · รอยืนยันจากกล่อง' : 'รับเหตุ / เคลียร์ alarm');
     text('temp', valueText(C.numeric(shadow.temp, -40, 125)));
@@ -112,39 +146,66 @@
     $('edit-schedule').disabled = !demo && !lastRead;
     text('updated-at', lastRead ? `${demo ? 'ข้อมูลจำลอง' : 'อ่าน Shadow'} ล่าสุด ${clockFormat.format(lastRead)}` : 'ยังไม่ได้อ่านข้อมูล');
     drawChart(); renderEvents();
-    text('event-source', demo ? 'เหตุการณ์จำลองสำหรับทดลองหน้าจอ' : 'เหตุการณ์จริงเก็บทาง MQTT สำหรับรุ่นปัจจุบัน ดูหลักฐานจาก log ของรอบทดสอบ');
   }
   function drawChart() {
     const samples = history.get(selected) || [];
     const values = samples.map(p => p.value).filter(v => v !== null);
     $('chart-empty').hidden = values.length > 0;
+    text('chart-min', values.length ? Math.min(...values) : '—');
+    text('chart-max', values.length ? Math.max(...values) : '—');
     const min = Math.max(0, Math.floor((Math.min(...values, 70) - 10) / 10) * 10);
     const max = Math.ceil((Math.max(...values, 90) + 10) / 10) * 10;
     const first = samples[0]?.t || Date.now(), last = Math.max(first + 1000, samples.at(-1)?.t || first);
-    const x = t => 37 + (t - first) / (last - first) * 608;
+    const x = t => samples.length === 1 ? 341 : 37 + (t - first) / (last - first) * 608;
     const y = v => 173 - (v - min) / (max - min) * 153;
-    let svg = '';
+    let svg = '<defs><linearGradient id="hr-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#d58b7c" stop-opacity=".22"/><stop offset="100%" stop-color="#d58b7c" stop-opacity=".015"/></linearGradient></defs>';
+    svg += `<title>${values.length ? `ชีพจร ${values.length} จุด ต่ำสุด ${Math.min(...values)} สูงสุด ${Math.max(...values)} bpm` : 'ยังไม่มีข้อมูลชีพจร'}</title>`;
     for (let i = 0; i <= 3; i++) {
       const n = min + (max - min) * i / 3;
-      svg += `<line x1="37" x2="645" y1="${y(n)}" y2="${y(n)}" stroke="#e9ede6" stroke-dasharray="3 5"/><text x="0" y="${y(n) + 4}" fill="#a1aca2" stroke="none" font-size="10">${Math.round(n)}</text>`;
+      svg += `<line x1="37" x2="645" y1="${y(n)}" y2="${y(n)}" stroke="#e5ece5" stroke-dasharray="3 6"/><text x="0" y="${y(n) + 4}" fill="#6d8273" stroke="none" font-size="11">${Math.round(n)}</text>`;
     }
-    let path = '', previous = null;
+    const segments = [];
+    let segment = [], previous = null;
     for (const point of samples) {
-      if (point.value === null) { previous = null; continue; }
+      if (point.value === null) {
+        if (segment.length) segments.push(segment);
+        segment = []; previous = null; continue;
+      }
       const gap = previous && point.t - previous.t > Math.max(90000, pollMs * 3);
-      path += `${previous && !gap ? 'L' : 'M'}${x(point.t).toFixed(1)},${y(point.value).toFixed(1)} `;
-      svg += `<circle cx="${x(point.t)}" cy="${y(point.value)}" r="2.5" fill="#d98b7e" stroke="white"/>`;
+      if (gap) { segments.push(segment); segment = []; }
+      segment.push(point);
       previous = point;
     }
-    svg += `<path d="${path}" stroke="#d98b7e" stroke-width="2" fill="none"/>`;
-    $('chart').innerHTML = svg; // All interpolations above are computed numbers, never device strings.
+    if (segment.length) segments.push(segment);
+    for (const points of segments) {
+      const path = points.map((point, i) => `${i ? 'L' : 'M'}${x(point.t).toFixed(1)},${y(point.value).toFixed(1)}`).join(' ');
+      if (points.length > 1) {
+        svg += `<path d="${path} L${x(points.at(-1).t).toFixed(1)},173 L${x(points[0].t).toFixed(1)},173 Z" fill="url(#hr-area)" stroke="none"/>`;
+        svg += `<path d="${path}" stroke="#c77c70" stroke-width="2.5" fill="none"/>`;
+      }
+      for (const point of points) svg += `<circle cx="${x(point.t)}" cy="${y(point.value)}" r="2.8" fill="#c77c70" stroke="white" stroke-width="1.5"/>`;
+    }
+    const latest = samples.at(-1);
+    if (latest && latest.value !== null) {
+      svg += `<circle cx="${x(latest.t)}" cy="${y(latest.value)}" r="8" fill="#c77c70" fill-opacity=".14" stroke="none"/><circle cx="${x(latest.t)}" cy="${y(latest.value)}" r="4" fill="#c77c70" stroke="white" stroke-width="2"/>`;
+    }
+    const ticks = samples.length > 1 ? [first, (first + last) / 2, last] : samples.length ? [first] : [];
+    for (const [i, time] of ticks.entries()) {
+      const anchor = ticks.length === 1 ? 'middle' : i === 0 ? 'start' : i === 2 ? 'end' : 'middle';
+      svg += `<text x="${x(time)}" y="202" text-anchor="${anchor}" fill="#6d8273" stroke="none" font-size="10">${clockFormat.format(time)}</text>`;
+    }
+    $('chart').innerHTML = svg; // Only computed numbers and locally formatted times, never device strings.
     text('chart-range', samples.length ? `${clockFormat.format(first)} — ${clockFormat.format(last)} · ${values.length} จุด` : 'ยังไม่มีข้อมูล');
   }
   function renderEvents() {
+    text('event-source', mode === 'demo' ? 'เหตุการณ์จำลองสำหรับทดลองหน้าจอ' :
+      (eventInfo?.status?.message || 'ยังไม่ได้เปิดตัวบันทึกเหตุการณ์') + ' · แสดงประวัติที่บันทึกไว้ในเครื่อง');
     const filter = $('event-filter').value;
     const events = log.events.filter(e => filter === 'all' || (filter === 'alert' ? alerts.has(e.ev) : e.ev.startsWith('pill_')));
-    text('event-count', `${log.events.length} รายการ${log.conflicts ? ' · พบ ID ขัดแย้ง' : ''}`);
-    $('export-events').disabled = !log.events.length;
+    text('event-count', mode === 'live' && eventInfo ?
+      `แสดง ${Math.min(events.length, 50)} จาก ${eventInfo.total ?? log.events.length} รายการที่บันทึก` :
+      `${log.events.length} รายการ${log.conflicts ? ' · พบ ID ขัดแย้ง' : ''}`);
+    $('export-events').disabled = !log.events.length || exportBusy;
     $('event-list').replaceChildren();
     if (!events.length) { const li = document.createElement('li'); li.className = 'empty'; li.textContent = 'ยังไม่มีเหตุการณ์ในรายการนี้'; $('event-list').append(li); }
     for (const event of events.slice(0, 50)) {
@@ -200,9 +261,10 @@
       const data = await api('connect', { client_id: $('client-id').value.trim(), token: $('token').value.trim() });
       if (current !== generation) return;
       mode = 'live'; pollMs = Number($('poll-seconds').value) * 1000; resetData(); showNotice(''); accept(data);
+      startEventPolling();
       $('settings-dialog').close(); $('token').value = ''; text('connect-error', '');
     } catch (error) { if (current === generation) text('connect-error', `เชื่อมต่อไม่ได้: ${error.message}`); }
-    finally { $('connect-submit').disabled = false; if (current === generation) { busy = false; scheduleNext(); } }
+    finally { $('connect-submit').disabled = false; if (current === generation) { busy = false; scheduleNext(); if (mode === 'live') startEventPolling(); } }
   });
   $('demo-button').addEventListener('click', async () => {
     try { await api('disconnect', {}); demoStart(); } catch (error) { showNotice(`ปิด session ไม่สำเร็จ: ${error.message}`); }
@@ -241,11 +303,36 @@
     } catch (error) { if (current === generation) { pendingAlarm = null; showNotice(`ยังยืนยันการส่งไม่ได้: ${error.message} · ตรวจกล่องก่อนส่งอีกครั้ง`); } }
     if (current === generation) render();
   });
-  $('export-events').addEventListener('click', () => {
-    const blob = new Blob([JSON.stringify({ source: mode, exported_at: new Date().toISOString(), note: 'Session observations of last_event only; not complete device history.', events: log.events }, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = `smartpillbox-${mode}-events.json`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  $('export-events').addEventListener('click', async () => {
+    const current = generation, source = mode;
+    exportBusy = true; renderEvents();
+    try {
+      const data = source === 'live' ? await api('events/export') : {
+        source: 'demo', exported_at: new Date().toISOString(), note: 'Mock events for UI testing only.', events: log.events
+      };
+      if (current !== generation) return;
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = `smartpillbox-${source}-events.json`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      if (current === generation) showNotice(`Export ไม่สำเร็จ: ${error.message}`);
+    } finally {
+      if (current === generation) { exportBusy = false; renderEvents(); }
+    }
   });
-  document.querySelectorAll('nav a').forEach(link => link.addEventListener('click', () => { document.querySelectorAll('nav a').forEach(a => a.classList.remove('active')); link.classList.add('active'); }));
+  const navLinks = document.querySelectorAll('nav a');
+  function highlightNavigation() {
+    const target = ['#vitals', '#medication', '#events'].includes(location.hash) ? location.hash : '#overview';
+    navLinks.forEach(link => {
+      const active = link.getAttribute('href') === target;
+      link.classList.toggle('active', active);
+      if (active) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
+    });
+  }
+  if (navLinks.length) {
+    window.addEventListener('hashchange', highlightNavigation);
+    highlightNavigation();
+  }
   text('today', new Intl.DateTimeFormat('th-TH', { timeZone: 'Asia/Bangkok', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date()));
   if (mockPage) {
     document.title = 'Mock Data · SmartPillBox';
@@ -276,7 +363,7 @@
     const startupControls = ['open-settings', 'connect-top', 'edit-schedule'];
     startupControls.forEach(id => { $(id).disabled = true; });
     api('connect', { configured: true }).then(data => {
-      mode = 'live'; accept(data); scheduleNext();
+      mode = 'live'; accept(data); scheduleNext(); startEventPolling();
     }).catch(error => {
       demoStart();
       showNotice(`เชื่อมต่อ NETPIE ไม่สำเร็จ: ${error.message} · กดเชื่อมต่อ NETPIE เพื่อลองอีกครั้ง`);

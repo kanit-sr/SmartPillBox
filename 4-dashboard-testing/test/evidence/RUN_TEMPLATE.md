@@ -11,7 +11,7 @@
 | Gateway firmware / commit / boot ID | รอกรอก |
 | Dashboard export / revision | รอกรอก |
 | Model / dataset version | รอกรอก |
-| Board, sensor, แบต, เครื่องมือวัด | รอกรอก |
+| Board, sensor, แหล่งจ่าย USB, เครื่องมือวัด | รอกรอก |
 | NETPIE alias / เครือข่าย / channel / ระยะ | รอกรอก; ไม่ใส่ secret |
 | Test IDs / เกณฑ์ที่ตกลง | รอกรอก |
 | การ sync เวลา / ความคลาดเคลื่อน / ค่าที่เร่งใน test build | รอกรอก |
@@ -30,7 +30,8 @@
 
 ## ผลและข้อจำกัด
 
-- PASS / FAIL / BLOCKED / NOT RUN ของแต่ละ Test ID: รอกรอก
+- PASS / FAIL / BLOCKED / NOT RUN / N/A พร้อมเหตุผล ของแต่ละ Test ID: รอกรอก
+- T07: N/A — ยกเลิกการใช้แบตเตอรี่ ใช้ไฟ USB; ไม่รวมในตัวหารอัตราผ่าน เหลือ 19 เคสหลักในขอบเขต
 - ข้อมูลที่ขาด / ช่วงเวลาไม่ทราบสถานะ: รอกรอก
 - Issue ID / ผู้รับผิดชอบ / ทดสอบซ้ำ: รอกรอก
 - ลิงก์ metrics, ภาพ และคลิป: รอกรอก

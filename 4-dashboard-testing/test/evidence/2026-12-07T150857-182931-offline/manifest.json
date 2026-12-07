@@ -1,0 +1,88 @@
+{
+  "started_at": "2026-12-07T15:08:57.182931+07:00",
+  "python": "3.13.7 (tags/v3.13.7:bcee1c3, Aug 14 2025, 14:15:11) [MSC v.1944 64 bit (AMD64)]",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "node": "v25.8.0",
+  "revision": "474dc9dafd0735377e20049904407cb3056f7f25",
+  "working_tree": " M 4-dashboard-testing/dashboard/web/README.md\n M 4-dashboard-testing/dashboard/web/app.js\n M 4-dashboard-testing/dashboard/web/index.html\n M 4-dashboard-testing/dashboard/web/styles.css\n M 4-dashboard-testing/dashboard/web/tests/app.test.cjs\n M 4-dashboard-testing/test/analysis.md\n M 4-dashboard-testing/test/code-testing.md\n M 4-dashboard-testing/test/demo-checklist.md\n M 4-dashboard-testing/test/evidence/README.md\n M 4-dashboard-testing/test/evidence/RUN_TEMPLATE.md\n M 4-dashboard-testing/test/field-test.md\n M 4-dashboard-testing/test/metrics.md\n M 4-dashboard-testing/test/requirement-coverage.md\n M 4-dashboard-testing/test/test-plan.md\n M 4-dashboard-testing/test/test-results.md\n M 4-dashboard-testing/test/test-run-guide.md\n?? .vscode/settings.json\n?? 4-dashboard-testing/test/evidence/2026-12-07T132545-974351-offline/\n?? 4-dashboard-testing/test/evidence/2026-12-07T150857-182931-offline/\n",
+  "sha256": {
+    "4-dashboard-testing\\dashboard\\mock-data.json": "8c60c0f432c4f4da17988076a5e10902c7b5cade85cfb3364559aab9a7fa532c",
+    "4-dashboard-testing\\dashboard\\web\\app.js": "0419065e96ef24a511cb16a0e945605b218fe56f2f0fd4f5c6959895d96cdeb0",
+    "4-dashboard-testing\\dashboard\\web\\core.js": "366e8572e8bfe4c2171d11738f46519a15ae0dc55dad04ef60102375e6e4b0b5",
+    "4-dashboard-testing\\dashboard\\web\\index.html": "fdfe6be0e29201b6c2fd210969e8a79a7c3b1dd9eff5ea8fc99f9f4e561672ee",
+    "4-dashboard-testing\\dashboard\\web\\server.py": "a2ad190bafefb2de4d1dcd9ac4cf25f91ed8b6c3ea820b6f3410d3b4d6f0925e",
+    "4-dashboard-testing\\dashboard\\web\\styles.css": "f9e899168ae26d04090cf97898ce3132c0e73dea02926a613f0e5849e81c45c4",
+    "4-dashboard-testing\\dashboard\\web\\tests\\app.test.cjs": "ac43311ca60d19e918a60ad2ee68f43c4924f3cb360d74c76985cc0b9711d318",
+    "4-dashboard-testing\\dashboard\\web\\tests\\core.test.cjs": "6ba0b73376f89fff9ee3046e20ced9c5f36d0e3a0c88e3269f837a20370efc33",
+    "4-dashboard-testing\\dashboard\\web\\tests\\test_server.py": "b81858a66cd0ad48834175f53e80eb916e91e33bafb4aa866d93bec05d882a16",
+    "4-dashboard-testing\\test\\automated\\test_validate_payloads.py": "2a450fa274de0a519ab581b616ab9645b97b1cb2f3fa0da9a08c16b111db5663",
+    "4-dashboard-testing\\test\\tools\\run_checks.py": "6588c7a4d607fec51c48a928575e192dbf73b2abdca46d97836c2ab59466cdc0",
+    "4-dashboard-testing\\test\\tools\\validate_payloads.py": "5d0adcefa2e4e54b935a87c021ae109c3997a3308481e27d87e35d835124a2fe",
+    "4-dashboard-testing\\tools\\mock_box.py": "1bc2241d2eafa7e31e943efe3f5db7c46596925bdb9028d55db22dada76c5434"
+  },
+  "checks": [
+    {
+      "name": "fixture",
+      "command": [
+        "C:\\Python313\\python.exe",
+        "-B",
+        "D:\\Embed\\Project\\SmartPillBox\\4-dashboard-testing\\test\\tools\\validate_payloads.py",
+        "--mock",
+        "D:\\Embed\\Project\\SmartPillBox\\4-dashboard-testing\\dashboard\\mock-data.json"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "checker",
+      "command": [
+        "C:\\Python313\\python.exe",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "D:\\Embed\\Project\\SmartPillBox\\4-dashboard-testing\\test\\automated",
+        "-p",
+        "test_*.py",
+        "-v"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "dashboard",
+      "command": [
+        "node",
+        "--test",
+        "D:\\Embed\\Project\\SmartPillBox\\4-dashboard-testing\\dashboard\\web\\tests\\core.test.cjs",
+        "D:\\Embed\\Project\\SmartPillBox\\4-dashboard-testing\\dashboard\\web\\tests\\app.test.cjs"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "bridge",
+      "command": [
+        "C:\\Python313\\python.exe",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "D:\\Embed\\Project\\SmartPillBox\\4-dashboard-testing\\dashboard\\web\\tests",
+        "-p",
+        "test_*.py",
+        "-v"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "mock-preview",
+      "command": [
+        "C:\\Python313\\python.exe",
+        "-B",
+        "D:\\Embed\\Project\\SmartPillBox\\4-dashboard-testing\\tools\\mock_box.py",
+        "--preview"
+      ],
+      "exit_code": 0
+    }
+  ]
+}

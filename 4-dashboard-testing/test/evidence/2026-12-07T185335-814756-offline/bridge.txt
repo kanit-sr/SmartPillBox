@@ -1,0 +1,67 @@
+test_current_fixture_and_invalid_messages (test_event_log.StoreTests.test_current_fixture_and_invalid_messages) ... ok
+test_export_includes_all_history_and_device_isolation (test_event_log.StoreTests.test_export_includes_all_history_and_device_isolation) ... ok
+test_invalid_configuration_never_connects (test_event_log.StoreTests.test_invalid_configuration_never_connects) ... ok
+test_recorder_tls_subscribe_persistence_disconnect_and_stop (test_event_log.StoreTests.test_recorder_tls_subscribe_persistence_disconnect_and_stop) ... ok
+test_restart_preserves_receipt_time_and_reboot_ids (test_event_log.StoreTests.test_restart_preserves_receipt_time_and_reboot_ids) ... ok
+test_settings_support_both_dotenv_and_firmware_defines (test_event_log.StoreTests.test_settings_support_both_dotenv_and_firmware_defines) ... ok
+test_subscribe_denial_and_database_failure_do_not_report_recording (test_event_log.StoreTests.test_subscribe_denial_and_database_failure_do_not_report_recording) ... ok
+test_reads_project_defines_and_dotenv_assignments (test_server.DeviceCredentialsTests.test_reads_project_defines_and_dotenv_assignments) ... ok
+test_command_uses_rest_topic_without_mqtt_prefix (test_server.ServerTests.test_command_uses_rest_topic_without_mqtt_prefix) ... 127.0.0.1 - - [07/Dec/2026 18:53:38] "POST /api/connect HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 18:53:38] "POST /api/command HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 18:53:38] "POST /api/command HTTP/1.1" 400 -
+ok
+test_connect_and_read_without_credentials_in_response (test_server.ServerTests.test_connect_and_read_without_credentials_in_response) ... 127.0.0.1 - - [07/Dec/2026 18:53:38] "POST /api/connect HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 18:53:38] "GET /api/snapshot HTTP/1.1" 200 -
+ok
+test_disconnect_destroys_session (test_server.ServerTests.test_disconnect_destroys_session) ... 127.0.0.1 - - [07/Dec/2026 18:53:38] "POST /api/connect HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 18:53:38] "POST /api/disconnect HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 18:53:38] "GET /api/snapshot HTTP/1.1" 401 -
+ok
+test_empty_schedule_clears_current_field (test_server.ServerTests.test_empty_schedule_clears_current_field) ... 127.0.0.1 - - [07/Dec/2026 18:53:39] "POST /api/connect HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 18:53:39] "POST /api/schedule HTTP/1.1" 200 -
+ok
+test_errors_do_not_fallback_to_fabricated_success (test_server.ServerTests.test_errors_do_not_fallback_to_fabricated_success) ... 127.0.0.1 - - [07/Dec/2026 18:53:39] "POST /api/connect HTTP/1.1" 502 -
+ok
+test_events_require_session_and_do_not_expose_database (test_server.ServerTests.test_events_require_session_and_do_not_expose_database) ... 127.0.0.1 - - [07/Dec/2026 18:53:39] "GET /api/events HTTP/1.1" 401 -
+127.0.0.1 - - [07/Dec/2026 18:53:39] "GET /api/events/export HTTP/1.1" 401 -
+127.0.0.1 - - [07/Dec/2026 18:53:39] "GET /api/events/export.jsonl HTTP/1.1" 401 -
+127.0.0.1 - - [07/Dec/2026 18:53:39] "GET /data/events.sqlite3 HTTP/1.1" 404 -
+127.0.0.1 - - [07/Dec/2026 18:53:39] "GET /.env HTTP/1.1" 404 -
+127.0.0.1 - - [07/Dec/2026 18:53:39] "GET /event_log.py HTTP/1.1" 404 -
+ok
+test_expired_credentials_are_removed (test_server.ServerTests.test_expired_credentials_are_removed) ... ok
+test_history_and_exports_are_local_and_isolated_by_session_device (test_server.ServerTests.test_history_and_exports_are_local_and_isolated_by_session_device) ... 127.0.0.1 - - [07/Dec/2026 18:53:39] "POST /api/connect HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 18:53:39] "GET /api/events HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 18:53:39] "GET /api/events/export HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 18:53:39] "GET /api/events/export.jsonl HTTP/1.1" 200 -
+ok
+test_invalid_schedules_do_not_touch_cloud (test_server.ServerTests.test_invalid_schedules_do_not_touch_cloud) ... 127.0.0.1 - - [07/Dec/2026 18:53:39] "POST /api/connect HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 18:53:39] "POST /api/schedule HTTP/1.1" 400 -
+127.0.0.1 - - [07/Dec/2026 18:53:39] "POST /api/schedule HTTP/1.1" 400 -
+127.0.0.1 - - [07/Dec/2026 18:53:39] "POST /api/schedule HTTP/1.1" 400 -
+127.0.0.1 - - [07/Dec/2026 18:53:39] "POST /api/schedule HTTP/1.1" 400 -
+127.0.0.1 - - [07/Dec/2026 18:53:39] "POST /api/schedule HTTP/1.1" 400 -
+ok
+test_reject_foreign_origin_and_dns_rebinding_host (test_server.ServerTests.test_reject_foreign_origin_and_dns_rebinding_host) ... 127.0.0.1 - - [07/Dec/2026 18:53:39] "POST /api/connect HTTP/1.1" 403 -
+127.0.0.1 - - [07/Dec/2026 18:53:39] "GET / HTTP/1.1" 403 -
+ok
+test_schedule_put_is_merge_and_only_changes_schedule (test_server.ServerTests.test_schedule_put_is_merge_and_only_changes_schedule) ... 127.0.0.1 - - [07/Dec/2026 18:53:39] "POST /api/connect HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 18:53:39] "POST /api/schedule HTTP/1.1" 200 -
+ok
+test_snapshot_requires_session (test_server.ServerTests.test_snapshot_requires_session) ... 127.0.0.1 - - [07/Dec/2026 18:53:39] "GET /api/snapshot HTTP/1.1" 401 -
+ok
+test_static_assets_and_no_source_or_path_traversal (test_server.ServerTests.test_static_assets_and_no_source_or_path_traversal) ... 127.0.0.1 - - [07/Dec/2026 18:53:39] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 18:53:39] "GET /mock HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 18:53:39] "GET /styles.css HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 18:53:39] "GET /app.js HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 18:53:39] "GET /core.js HTTP/1.1" 200 -
+127.0.0.1 - - [07/Dec/2026 18:53:39] "GET /server.py HTTP/1.1" 404 -
+127.0.0.1 - - [07/Dec/2026 18:53:39] "GET /../mock-data.json HTTP/1.1" 404 -
+127.0.0.1 - - [07/Dec/2026 18:53:39] "GET /api/credentials HTTP/1.1" 404 -
+127.0.0.1 - - [07/Dec/2026 18:53:39] "GET /mock-data.json HTTP/1.1" 200 -
+ok
+
+----------------------------------------------------------------------
+Ran 21 tests in 2.971s
+
+OK

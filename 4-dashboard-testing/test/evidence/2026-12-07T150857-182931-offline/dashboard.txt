@@ -1,0 +1,32 @@
+✔ normal entry connects using the server credentials before showing live data (57.369ms)
+✔ mock page uses only its local fixture, including when editing or acknowledging an alarm (5.2387ms)
+✔ explicit demo renders offline and can connect to the current multi-node fixture (3.3791ms)
+✔ schedule form clears current table and rejects nine slots before request (2.3651ms)
+✔ clear alarm reads back box state without requiring last_event (2.378ms)
+✔ failed command preserves active alarm and allows deliberate retry (2.5734ms)
+✔ chart summaries follow the selected band and do not invent missing readings (5.982ms)
+✔ chart area keeps a visible break through a disconnected reading (4.2881ms)
+✔ zero HR/SpO2 mean no reading; zero battery remains a real value (0.6868ms)
+✔ reject nonnumeric, nonfinite and out-of-range readings (0.1114ms)
+✔ legacy values work only for a legacy single node, without cross-node leakage (0.6466ms)
+✔ discover suffixes and explicit nodes and retain numeric order (0.2289ms)
+✔ partial merges preserve omitted fields; explicit null erases a reading (0.3919ms)
+✔ ignore unexpected fields and prototype pollution keys (0.4584ms)
+✔ gateway disconnected does not present cached node_online as live (0.1847ms)
+✔ validate schedules before writing, retaining valid midnight and end-of-day (0.2768ms)
+✔ deduplicate retries and flag conflicting IDs (0.2352ms)
+✔ accept incomplete hardware-test events without inventing id or event time (0.1484ms)
+✔ bound observation history and reject malformed events (1.1929ms)
+✔ existing project mock fixture is readable (0.5257ms)
+✔ current firmware fixture maps box and node fields without inventing measurements (0.3883ms)
+✔ current schema wins over leftover legacy shadow fields (0.193ms)
+✔ clear acknowledgement requires online box and explicit empty alarm list (0.1537ms)
+✔ schedule supports clearing and limits writes to eight slots (0.179ms)
+ℹ tests 24
+ℹ suites 0
+ℹ pass 24
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 165.4502

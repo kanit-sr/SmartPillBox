@@ -9,6 +9,8 @@ libraries/*
 **/secrets.h
 # build
 build/
+/4-dashboard-testing/dashboard/web/data/
+/.venv/
 *.bin
 *.elf
 .DS_Store

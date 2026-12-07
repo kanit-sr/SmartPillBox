@@ -1,0 +1,34 @@
+✔ normal entry connects using the server credentials before showing live data (22.0509ms)
+✔ stored events survive a new page and reused firmware IDs; export gets full server history (6.7785ms)
+✔ mock export remains labeled demo and never requests live history (3.2081ms)
+✔ mock page uses only its local fixture, including when editing or acknowledging an alarm (2.4255ms)
+✔ explicit demo renders offline and can connect to the current multi-node fixture (2.9666ms)
+✔ schedule form clears current table and rejects nine slots before request (2.7133ms)
+✔ clear alarm reads back box state without requiring last_event (3.3148ms)
+✔ failed command preserves active alarm and allows deliberate retry (1.9143ms)
+✔ chart summaries follow the selected band and do not invent missing readings (3.4415ms)
+✔ chart area keeps a visible break through a disconnected reading (3.9684ms)
+✔ zero HR/SpO2 mean no reading; zero battery remains a real value (0.885ms)
+✔ reject nonnumeric, nonfinite and out-of-range readings (0.1346ms)
+✔ legacy values work only for a legacy single node, without cross-node leakage (0.8218ms)
+✔ discover suffixes and explicit nodes and retain numeric order (0.1958ms)
+✔ partial merges preserve omitted fields; explicit null erases a reading (0.3494ms)
+✔ ignore unexpected fields and prototype pollution keys (1.5104ms)
+✔ gateway disconnected does not present cached node_online as live (0.2085ms)
+✔ validate schedules before writing, retaining valid midnight and end-of-day (0.3154ms)
+✔ deduplicate retries and flag conflicting IDs (0.2825ms)
+✔ accept incomplete hardware-test events without inventing id or event time (0.1684ms)
+✔ bound observation history and reject malformed events (1.3719ms)
+✔ existing project mock fixture is readable (0.519ms)
+✔ current firmware fixture maps box and node fields without inventing measurements (0.316ms)
+✔ current schema wins over leftover legacy shadow fields (0.1693ms)
+✔ clear acknowledgement requires online box and explicit empty alarm list (0.1181ms)
+✔ schedule supports clearing and limits writes to eight slots (0.1395ms)
+ℹ tests 26
+ℹ suites 0
+ℹ pass 26
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 118.9201

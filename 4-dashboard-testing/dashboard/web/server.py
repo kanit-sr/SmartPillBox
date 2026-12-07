@@ -1,13 +1,14 @@
 """Local-only static server and fixed-destination NETPIE REST bridge (Python 3.10+).
 
 Run from anywhere: python path/to/web/server.py
-Credentials remain in server memory for at most eight hours, or until disconnect/exit.
+Browser credentials expire after eight hours. Configured logger runs until server exit.
 """
 import argparse
 import json
 import os
 import re
 import secrets
+import sqlite3
 import threading
 import time
 from http.cookies import SimpleCookie
@@ -15,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener, HTTPRedirectHandler
+from event_log import EventStore, MQTTRecorder, read_settings
 
 ROOT = Path(__file__).resolve().parent
 NETPIE = "https://api.netpie.io/v2/device"
@@ -104,6 +106,26 @@ def validate_schedule(value):
 
 
 class LocalServer(ThreadingHTTPServer):
+    def __init__(self, *args, event_store=None, recorder=None, **kwargs):
+        self.event_store, self.recorder = event_store, recorder
+        super().__init__(*args, **kwargs)
+
+    def event_data(self, device):
+        if self.event_store is None:
+            return {"events": [], "total": 0, "status": {"state": "not_configured", "message": "ยังไม่ได้เปิดตัวบันทึกเหตุการณ์"}}
+        try:
+            data = self.event_store.read(device)
+        except (sqlite3.Error, OSError):
+            raise APIError("อ่านประวัติเหตุการณ์ในเครื่องไม่ได้") from None
+        data["status"] = self.recorder.status(device) if self.recorder else {
+            "state": "not_configured", "message": "ยังไม่ได้ตั้งค่า Device สำหรับบันทึกเหตุการณ์"}
+        return data
+
+    def server_close(self):
+        if self.recorder:
+            self.recorder.stop()
+        super().server_close()
+
     def service_actions(self):
         with LOCK:
             for key, (_, expires) in list(SESSIONS.items()):
@@ -163,9 +185,34 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, (ROOT / name).read_bytes(), mime)
         elif self.path == "/api/snapshot":
             try:
-                self.send(200, snapshot(self.credentials()))
+                credentials = self.credentials()
+                data = snapshot(credentials)
+                data["event_log"] = self.server.event_data(credentials[0])
+                self.send(200, data)
             except APIError as error:
                 self.send(error.status, {"error": str(error)})
+        elif self.path in ("/api/events", "/api/events/export", "/api/events/export.jsonl"):
+            try:
+                device = self.credentials()[0]
+                if self.path == "/api/events":
+                    self.send(200, self.server.event_data(device))
+                elif self.server.event_store is None:
+                    raise APIError("ยังไม่ได้เปิดตัวบันทึกเหตุการณ์", 503)
+                else:
+                    export = self.server.event_store.export(device)
+                    if self.path.endswith(".jsonl"):
+                        rows = [{"received_at": event["received_at_iso"], "topic": export["topic"],
+                                 "payload": {k: v for k, v in event.items() if k not in
+                                             ("record_id", "received_at", "received_at_iso", "retained")}}
+                                for event in export["events"]]
+                        self.send(200, "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows).encode("utf-8"),
+                                  "application/x-ndjson")
+                    else:
+                        self.send(200, export)
+            except APIError as error:
+                self.send(error.status, {"error": str(error)})
+            except (sqlite3.Error, OSError):
+                self.send(500, {"error": "อ่านไฟล์ประวัติเหตุการณ์ไม่ได้"})
         else:
             self.send(404, {"error": "Not found"})
 
@@ -190,6 +237,7 @@ class Handler(BaseHTTPRequestHandler):
                 if any(not isinstance(v, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,256}", v) for v in values):
                     raise APIError("Client ID หรือ Token ไม่ถูกต้อง", 400)
                 data = snapshot(values)  # Do not replace an existing working session on failure.
+                data["event_log"] = self.server.event_data(values[0])
                 sid = secrets.token_urlsafe(32)
                 with LOCK:
                     SESSIONS.pop(self.session_id(), None)
@@ -224,6 +272,7 @@ def main():
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--configured-device", action="store_true",
                         help="Enable local dashboard login using NETPIE_CLIENT_ID and NETPIE_TOKEN")
+    parser.add_argument("--data-dir", type=Path, default=ROOT / "data", help="Local event database directory")
     args = parser.parse_args()
     server = LocalServer(("127.0.0.1", args.port), Handler)
     if args.configured_device:
@@ -232,8 +281,16 @@ def main():
             parser.error("--configured-device requires NETPIE_CLIENT_ID and NETPIE_TOKEN")
     else:
         server.device_credentials = read_device_credentials(ROOT.parents[2] / ".env")
+    settings = read_settings(ROOT.parents[2] / ".env")
+    for key in ("NETPIE_LOGGER_CLIENT_ID", "NETPIE_LOGGER_TOKEN", "NETPIE_LOGGER_SECRET", "NETPIE_LOGGER_PORT"):
+        if key in os.environ:
+            settings[key] = os.environ[key]
+    server.event_store = EventStore(args.data_dir / "events.sqlite3")
+    server.recorder = MQTTRecorder(server.event_store, server.device_credentials[0] if server.device_credentials else "", settings)
+    server.recorder.start()
     print(f"SmartPillBox dashboard: http://127.0.0.1:{server.server_port}", flush=True)
-    print("Local access only. Press Ctrl+C to stop and discard credentials.", flush=True)
+    print("Local access only. Events persist in " + str(server.event_store.path), flush=True)
+    print("Press Ctrl+C to stop the server and MQTT recorder.", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
