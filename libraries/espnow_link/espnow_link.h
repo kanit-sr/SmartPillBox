@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include "protocol.h"
 
-// callback ฝั่งกล่อง: ได้ packet หนึ่งอันจากกำไล (ACK ถูกส่งกลับไปแล้ว)
+// callback ฝั่งกล่อง: ได้ packet หนึ่งอันจากกำไล (ACK ถูกส่งกลับไปแล้วใน linkLoop)
 //   type  = MsgType ของ packet
 //   data  = ทั้ง packet รวม header (cast เป็น StatusPacket* ฯลฯ ตาม type, node ผู้ส่ง = hdr.node_id)
 //   isDup = true ถ้า seq+type ซ้ำกับ packet ก่อนหน้าของ node เดียวกัน (อย่าเริ่ม alarm ใหม่)
@@ -21,7 +21,7 @@ bool linkBegin(const uint8_t* peerMac);
 
 // ส่ง packet แล้วรอ ACK (ACK_TIMEOUT ต่อรอบ) ส่งได้สูงสุด tries รอบ
 //   pkt     = struct จาก protocol.h ที่กรอก payload + hdr.node_id แล้ว (ver / type / seq กรอกให้เอง)
-//             ACK ที่ได้ต้องมี node_id ตรงกับ hdr.node_id ถึงจะนับ
+//             ACK ที่ได้ต้องมี node_id + seq + type ตรงกับ packet ที่ส่งถึงจะนับ
 //   sameSeq = true ใช้ seq เดิมของครั้งก่อน (ใช้ตอนส่ง FALL_CONFIRMED/SOS ซ้ำใน loop
 //             เพื่อให้กล่องรู้ว่าเป็นเหตุการณ์เดิม)
 // คืน true ถ้าได้ ACK; cmd ที่ได้มาอ่านด้วย linkLastCmd()
@@ -33,14 +33,16 @@ uint8_t linkLastCmd();
 
 // ---------- ฝั่งกล่อง ----------
 
-// ตั้ง callback รับ packet (เรียกจาก linkLoop ไม่ใช่จาก WiFi task)
+// ตั้ง callback รับ packet (เรียกจาก linkLoop ใน link_task ไม่ใช่จาก WiFi task)
 void linkOnReceive(LinkRecvCallback cb);
 
-// ใส่ cmd ไปกับ ACK ถัดไป "ครั้งเดียว" แล้วล้างเอง
-// เช่น linkSetAckCmd(CMD_PILL_REMIND) → STATUS รอบหน้าได้ ACK ที่สั่งสั่น
-void linkSetAckCmd(uint8_t cmd);
+// ใส่ cmd ไปกับ ACK ของ PKT_STATUS ถัดไป "ครั้งเดียว" แล้วล้างเอง (thread-safe ผ่าน mutex ack_cmd)
+//   nodeId = 0 (ค่าเริ่มต้น): ส่งให้ทุก node (เช่น CMD_PILL_REMIND) หมดอายุหลัง 2 × STATUS_INTERVAL
+//   nodeId = 1–254: ส่งเฉพาะ node นั้น (เช่น CMD_FALL_CLEARED) หมดอายุหลัง 5 นาที หรือเมื่อ node ปิดเครื่อง
+void linkSetAckCmd(uint8_t cmd, uint8_t nodeId = 0);
 
-// ต้องเรียกใน loop() ของกล่อง เพื่อส่ง packet ที่รับมาเข้า callback
+// ต้องเรียกใน link_task / loop() ของกล่องถี่พอ (≤ ~50 ms เพื่อให้ตอบ ACK ทัน ACK_TIMEOUT 200 ms)
+// ดึง packet จาก rx_queue → ตอบ ACK → เรียก callback
 void linkLoop();
 
 // channel ที่ใช้อยู่ตอนนี้ (ไว้ debug)

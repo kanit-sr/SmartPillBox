@@ -28,8 +28,8 @@ enum MsgType : uint8_t {
 enum NodeState : uint8_t {
   STATE_NORMAL         = 0,  // STATUS
   STATE_FALL_CANCELLED = 1,  // FALL_CANCELLED, กลับตาม packet ถัดไปของ node นั้น
-  STATE_FALL_CONFIRMED = 2,  // FALL_CONFIRMED, ค้างจนเคลียร์ alarm
-  STATE_SOS            = 3,  // SOS, ค้างจนเคลียร์ alarm
+  STATE_FALL_CONFIRMED = 2,  // FALL_CONFIRMED, กลับตาม packet ถัดไปของ node นั้น (สถานะ alarm ดูจาก box_alarm_nodes)
+  STATE_SOS            = 3,  // SOS, กลับตาม packet ถัดไปของ node นั้น (สถานะ alarm ดูจาก box_alarm_nodes)
   STATE_POWER_OFF      = 4   // POWER_OFF, กลับเมื่อได้ packet ใดๆ
 };
 
@@ -41,12 +41,11 @@ enum NodeState : uint8_t {
 // ---------- ค่าคงที่ร่วม (หน่วย ms ทั้งหมด ยกเว้น LOW_BATT_PERCENT) ----------
 #define STATUS_INTERVAL   60000UL   // 60 วิ
 #define NODE_TIMEOUT      180000UL  // 180 วิ ไม่ได้ packet ใดๆ เกินนี้ = ขาดการติดต่อ (นับแยกต่อ node)
-#define LOW_BATT_PERCENT  20        // %
+#define LOW_BATT_PERCENT  20        // ไม่ใช้แล้ว (กำไลไม่มีแบต 2026-12-06, คงไว้ไม่ให้พัง lib เก่า)
 #define FALL_COUNTDOWN    15000UL   // 15 วิ
 #define SOS_HOLD          3000UL    // 3 วิ
 #define POWER_OFF_HOLD    10000UL   // 10 วิ
 #define ACK_TIMEOUT       200UL     // 200 ms
-#define MAX_NODES         8         // ขนาดตาราง node ในกล่อง (ไม่ใช่ช่วงของ id, id ใช้ได้ 1–254)
 
 // ---------- bit ของ flags (ใน STATUS) ----------
 // กล่องใช้เลือกว่าจะส่ง field ไหนขึ้น cloud (node จำลองที่ไม่มี sensor ส่ง flags = 0)
@@ -84,8 +83,8 @@ struct __attribute__((packed)) StatusPacket {
   PacketHeader hdr;
   uint8_t   hr;        // bpm, 0 = อ่านไม่ได้
   uint8_t   spo2;      // %, 0 = อ่านไม่ได้
-  uint8_t   batt_pct;  // %
-  uint16_t  batt_mv;   // แรงดันดิบ
+  uint8_t   batt_pct;  // สงวนไว้ ส่ง 0 (ไม่มีแบต 2026-12-06)
+  uint16_t  batt_mv;   // สงวนไว้ ส่ง 0 (ไม่มีแบต 2026-12-06)
   uint8_t   flags;     // FLAG_*
   ImuSample imu;       // ค่า ณ ตอนส่ง, ไม่มี MPU6050 ส่ง 0
 };

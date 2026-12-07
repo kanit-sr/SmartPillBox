@@ -18,8 +18,7 @@ void loop() {
   p.hdr.node_id = NODE_ID;
   p.hr = 75;
   p.spo2 = 98;
-  p.batt_pct = 80;
-  p.batt_mv = 3950;
+  // batt_pct / batt_mv = 0 ตาม spec 2026-12-06 (ไม่มีแบต)
   p.flags = FLAG_MAX30102_OK | FLAG_MPU6050_OK;
   p.imu.acc_z = 1000;  // 1 g (วางนิ่ง)
 
