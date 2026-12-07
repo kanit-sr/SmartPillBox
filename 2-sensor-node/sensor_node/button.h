@@ -18,5 +18,6 @@ void button_begin(bool ignore_until_release);
 ButtonEvent button_update();
 
 bool button_is_down();           // สถานะหลัง debounce
+void button_ignore_current();    // ไม่นับการกดที่ค้างอยู่ตอนนี้ (เช่น กดค้างมาจาก state ที่ไม่สนปุ่ม)
 void button_wait_release();      // blocking: รอจนปล่อยปุ่ม (ใช้ก่อน deep sleep ไม่งั้นจะตื่นทันที)
 void button_enable_wakeup();     // ตั้งให้กดปุ่ม (LOW) ปลุกจาก deep sleep

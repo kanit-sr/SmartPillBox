@@ -75,7 +75,7 @@ def fall_windows(x, shifts):
     peak = int(np.argmax(mag))
     positions = np.unique(np.linspace(30, 70, shifts).round().astype(int))
     out = []
-    for pos in positions:
+    for pos in positions:หฟ
         start = peak - pos
         if 0 <= start and start + WIN <= len(x):
             out.append((f"p{pos}", x[start:start + WIN]))

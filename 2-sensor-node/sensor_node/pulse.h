@@ -1,5 +1,5 @@
 // pulse.h — MAX30102 ชีพจร (bpm) + SpO2 (%) แบบ non-blocking
-// ใช้ register ตรงๆ (ไม่ต้องลง library เพิ่ม) อยู่บนบัส I2C เดียวกับ MPU6050 — เรียก imu_begin() ก่อน (เป็นคน Wire.begin)
+// ใช้ register ตรงๆ (ไม่ต้องลง library เพิ่ม) อยู่บนบัส I2C เดียวกับ MPU6050 — เรียก Wire.begin() ก่อนใน setup()
 //
 // วิธีใช้: pulse_start() → เรียก pulse_update() ทุกรอบ loop → คืน true ครั้งเดียวตอนวัดเสร็จ (~7 วิ)
 //          แล้วอ่านผลจาก pulse_last()

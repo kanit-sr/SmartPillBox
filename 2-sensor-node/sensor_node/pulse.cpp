@@ -36,6 +36,7 @@ constexpr int      BYTES_PER_SAMPLE = 6;     // แดง 3 bytes + IR 3 bytes
 constexpr int      CHUNK            = 16;    // อ่านทีละ 16 sample = 96 bytes (buffer Wire ของ ESP32 = 128)
 constexpr uint32_t STALL_MS         = 1000;  // ไม่มี sample ใหม่นานเกินนี้ = เซนเซอร์หลุด
 constexpr int      MAX_PEAKS        = PULSE_WINDOW_SAMPLES / 4;
+constexpr uint8_t  MAX_OVF_RESETS   = 2;     // จำกัดรีเซ็ตหน้าต่างเมื่อ FIFO ล้น กันวัดไม่จบถ้า loop ช้าซ้ำๆ
 
 enum class Phase : uint8_t { IDLE, SETTLING, COLLECTING };
 
@@ -43,6 +44,7 @@ bool     sensor_ok = false;
 Phase    phase = Phase::IDLE;
 int      settle_left = 0;
 int      count = 0;
+uint8_t  ovf_resets = 0;
 uint32_t last_sample_ms = 0;
 float    red_buf[PULSE_WINDOW_SAMPLES];
 float    ir_buf[PULSE_WINDOW_SAMPLES];
@@ -93,7 +95,17 @@ int drain_fifo() {
   uint8_t ptr[3];  // WR_PTR, OVF_COUNTER, RD_PTR อยู่ติดกัน
   if (!read_regs(REG_FIFO_WR_PTR, ptr, 3)) return -1;
   // OVF_COUNTER ไม่เป็น 0 = FIFO เต็ม (sample เก่าบางส่วนหายไปแล้ว เพราะ loop ช้าเกิน ~1.3 วิ)
-  int avail = ptr[1] ? 32 : ((ptr[0] - ptr[2]) & 0x1F);
+  // MAX30102 ไม่ล้าง OVF_COUNTER เองตอนอ่าน FIFO_DATA ต้องเขียน 0 ไม่งั้นรอบหน้าจะอ่าน 32 ตัวซ้ำตลอด
+  int avail = (ptr[0] - ptr[2]) & 0x1F;
+  if (ptr[1]) {
+    if (!write_reg(REG_OVF_COUNTER, 0)) return -1;
+    avail = 32;
+    if (phase == Phase::COLLECTING && ovf_resets < MAX_OVF_RESETS) {
+      count = 0;  // ข้อมูลขาดช่วงจะทำให้ HR เพี้ยน → เริ่มนับใหม่จาก 32 ตัวล่าสุดที่ต่อเนื่องใน FIFO
+      ovf_resets++;
+      LOG("[pulse] fifo overflow -> restart window (%u/%u)\n", ovf_resets, MAX_OVF_RESETS);
+    }
+  }
   int got = 0;
   uint8_t b[CHUNK * BYTES_PER_SAMPLE];
   while (avail > 0) {
@@ -202,7 +214,7 @@ void finish() {
   }
   phase = Phase::IDLE;
   write_reg(REG_MODE_CONFIG, MODE_SHDN | MODE_SPO2);
-  LOG("[pulse] contact=%d hr=%u spo2=%u (n=%d)\n", last.contact, last.hr, last.spo2, n);
+  LOG("[pulse] contact=%d hr=%u spo2=%u ir=%.0f (n=%d)\n", last.contact, last.hr, last.spo2, last_ir_dc, n);
 }
 
 }  // namespace
@@ -242,6 +254,7 @@ void pulse_start() {
   phase = Phase::SETTLING;
   settle_left = PULSE_SETTLE_SAMPLES;
   count = 0;
+  ovf_resets = 0;
   last_sample_ms = millis();
 }
 

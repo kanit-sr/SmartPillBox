@@ -22,6 +22,9 @@ uint16_t idx     = 0;  // ช่องที่จะเขียนถัดไ
 uint32_t total   = 0;
 uint32_t missed  = 0;
 uint32_t next_us = 0;
+bool     sensor_ok = false;
+uint8_t  consec_err = 0;
+constexpr uint8_t MAX_CONSEC_ERR = 25;  // error ติดกัน 0.5 วิ -> ถือว่าสายหลุด ให้ loop ลอง re-init
 
 bool write_reg(uint8_t reg, uint8_t val) {
   Wire.beginTransmission(MPU_ADDR);
@@ -46,7 +49,8 @@ int16_t be16(const uint8_t *p) {
 }  // namespace
 
 bool imu_begin() {
-  Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, I2C_FREQ_HZ);
+  sensor_ok = false;
+  consec_err = 0;
 
   uint8_t who = 0;
   if (!read_regs(REG_WHO_AM_I, &who, 1)) return false;  // ไม่มี ACK = สายหลวม/ไม่มีไฟ/address ผิด
@@ -66,10 +70,14 @@ bool imu_begin() {
   total = 0;
   missed = 0;
   next_us = micros();
+  sensor_ok = ok;
   return ok;
 }
 
+bool imu_ok() { return sensor_ok; }
+
 void imu_update() {
+  if (!sensor_ok) return;
   const uint32_t now = micros();
   if ((int32_t)(now - next_us) < 0) return;  // ยังไม่ถึงรอบ
 
@@ -84,8 +92,10 @@ void imu_update() {
   uint8_t b[14];  // ax ay az temp gx gy gz (big-endian 16 bit)
   if (!read_regs(REG_ACCEL_XOUT_H, b, sizeof(b))) {
     missed++;
+    if (++consec_err >= MAX_CONSEC_ERR) sensor_ok = false;
     return;
   }
+  consec_err = 0;
 
   float *s = ring[idx];
   s[0] = be16(b + 0)  / ACC_LSB_PER_G;
@@ -121,7 +131,8 @@ bool imu_latest(float *out) {
 }
 
 void imu_sleep() {
-  write_reg(REG_PWR_MGMT_1, 0x40);  // SLEEP bit
+  if (sensor_ok) write_reg(REG_PWR_MGMT_1, 0x40);  // SLEEP bit
+  sensor_ok = false;
 }
 
 uint32_t imu_sample_count()   { return total; }

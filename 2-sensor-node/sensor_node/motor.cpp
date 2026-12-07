@@ -45,17 +45,18 @@ void motor_pulse(uint8_t count, uint16_t on, uint16_t off) {
 
 void motor_update() {
   if (continuous || left == 0) return;
-  const uint32_t el = millis() - phase_start;
+  const uint32_t now = millis();
+  const uint32_t el = now - phase_start;
   if (phase_on) {
     if (el < on_ms) return;
     drive(false);
     phase_on = false;
-    phase_start += on_ms;
+    phase_start = now;
     if (--left == 0) return;  // ครบแล้ว ไม่ต้องรอช่วงพักสุดท้าย
   } else if (el >= off_ms) {
     drive(true);
     phase_on = true;
-    phase_start += off_ms;
+    phase_start = now;
   }
 }
 

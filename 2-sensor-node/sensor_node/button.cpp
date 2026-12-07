@@ -76,6 +76,10 @@ ButtonEvent button_update() {
 
 bool button_is_down() { return down; }
 
+void button_ignore_current() {
+  if (down) consumed = true;
+}
+
 void button_wait_release() {
   uint32_t up_since = millis();
   while (true) {

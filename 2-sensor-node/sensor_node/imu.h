@@ -6,6 +6,7 @@
 // ตั้ง MPU6050: accel ±8 g, gyro ±2000 dps, DLPF ~21 Hz (ให้ตรงกับ dataset ที่ใช้เทรน)
 // คืน false ถ้าไม่เจอเซนเซอร์บนบัส I2C
 bool imu_begin();
+bool imu_ok();                  // เซนเซอร์ยังตอบอยู่ (false ถ้าไม่เจอหรือ I2C error ต่อเนื่อง)
 
 // เรียกใน loop() ให้บ่อยที่สุด — อ่าน 1 sample ทุก 20 ms แล้วเขียนลง ring buffer
 void imu_update();

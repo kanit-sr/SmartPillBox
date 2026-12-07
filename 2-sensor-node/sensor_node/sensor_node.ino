@@ -9,6 +9,7 @@
 //
 // loop() ห้าม block นาน: IMU ต้องอ่านทุก 20 ms — ที่ block มีแค่ linkSend (รอ ACK 200 ms ต่อรอบ,
 // ถ้าไม่ได้ ACK ติดกัน 3 ครั้ง espnow_link จะ scan channel 1–13 ใช้ ~2.6 วิ)
+#include <Wire.h>
 #include <WiFi.h>
 #include <esp_wifi.h>
 #include <esp_sleep.h>
@@ -19,7 +20,6 @@
 #include "packets.h"
 #include "imu.h"
 #include "pulse.h"
-#include "battery.h"
 #include "button.h"
 #include "motor.h"
 #include "fall_detector.h"
@@ -28,8 +28,7 @@ enum class State : uint8_t { ST_NORMAL, ST_FALL_COUNTDOWN, ST_ALERT_SENDING };  
 
 // ---------- สถานะรวม ----------
 State   state = State::ST_NORMAL;
-bool    imu_ok = false;
-bool    model_ok = false;        // โมเดลพร้อมใช้ (begin สำเร็จ)
+bool    model_ok = false;        // โมเดลพร้อมใช้ (รันทดสอบตอนบูตสำเร็จ)
 bool    model_last_ok = true;    // รันโมเดลรอบล่าสุดสำเร็จ (ใช้ทำ FLAG_MODEL_OK)
 uint8_t gateway_mac[6] = GATEWAY_MAC;
 
@@ -41,25 +40,23 @@ float    window_buf[IMU_WINDOW_SAMPLES * IMU_AXES];  // สำเนา ring buf
 uint32_t last_infer_ms = 0;
 uint32_t infer_after_sample = 0;  // รันโมเดลได้เมื่อ IMU เก็บ sample ถึงเลขนี้ (กันจับการล้มเดิมซ้ำหลังกลับ NORMAL)
 uint32_t infer_runs = 0;
-// ผลโหวต 3 ครั้งล่าสุด (เดินพร้อม vote ring ใน fall_detector) ไว้หา conf = p(fall) สูงสุดในกลุ่มที่โหวตล้ม
-// และ IMU peak ของ window เดียวกันนั้น (message-format.md หัวข้อ "ผล AI")
-float     vote_p[FALL_VOTE_WINDOW];      // 0 = window นั้นไม่โหวตล้ม
-ImuSample vote_imu[FALL_VOTE_WINDOW];
-uint8_t   vote_i = 0;
 
-// ---------- STATUS ----------
+// ---------- STATUS / ACK cmd queue ----------
 uint32_t next_status_ms = 0;
 bool     status_waiting_pulse = false;  // ถึงรอบ STATUS แล้ว รอวัดชีพจรเสร็จก่อนส่ง
+uint8_t  pending_ack_cmd = 0;           // คำสั่งจาก ACK ที่รอเล่นต่อ (กันทับจังหวะสั่นที่กำลังเล่นอยู่)
+bool     motor_was_busy = false;
+uint32_t motor_idle_since = 0;
+constexpr uint32_t MOTOR_CMD_GAP_MS = 400;  // เว้นจังหวะระหว่างรูปแบบสั่นให้ผู้สวมแยกออก
 
 // ---------- ล้ม / SOS ----------
-uint8_t  fall_conf = 0;          // ความมั่นใจของโมเดล 0–100
+uint8_t   fall_conf = 0;         // ความมั่นใจของโมเดล 0–100
 ImuSample fall_imu = {};         // IMU ที่จุด peak ของ window ที่โมเดลทายว่าล้ม (ส่งกับ FALL_CONFIRMED / FALL_CANCELLED)
-uint32_t event_ms = 0;           // เวลาเกิดเหตุ (ล้ม = ตอน AI ตรวจเจอ, SOS = ตอนปล่อยปุ่ม) ใช้คำนวณ age_ms
-MsgType  alert_type = PKT_FALL_CONFIRMED;
-bool     alert_ready = false;    // วัดชีพจรเสร็จแล้ว เริ่มส่งได้
-bool     alert_first = true;     // รอบแรกใช้ seq ใหม่ รอบต่อไปใช้ seq เดิม
-uint8_t  alert_batt = 0;
-uint32_t alert_tries = 0;
+uint32_t  event_ms = 0;          // เวลาเกิดเหตุ (ล้ม = ตอน AI ตรวจเจอ, SOS = ตอนปล่อยปุ่ม) ใช้คำนวณ age_ms
+MsgType   alert_type = PKT_FALL_CONFIRMED;
+bool      alert_ready = false;   // วัดชีพจรเสร็จแล้ว เริ่มส่งได้
+bool      alert_first = true;    // รอบแรกใช้ seq ใหม่ รอบต่อไปใช้ seq เดิม
+uint32_t  alert_tries = 0;
 
 // ---------- sensor retry ----------
 uint32_t last_imu_retry = 0;
@@ -80,59 +77,54 @@ void remember_channel() { saved_channel = linkChannel(); }
 uint8_t status_flags() {
   uint8_t f = 0;
   if (pulse_ok()) f |= FLAG_MAX30102_OK;
-  if (imu_ok) f |= FLAG_MPU6050_OK;
+  if (imu_ok()) f |= FLAG_MPU6050_OK;
   if (model_ok && model_last_ok) f |= FLAG_MODEL_OK;
   return f;
 }
 
-// คำสั่งที่กล่องฝากมากับ ACK
+// คำสั่งที่กล่องฝากมากับ ACK (กล่อง OR คำสั่งรวมกันได้ → เก็บคิวแล้วเล่นต่อกัน ไม่ทับ alert_sent / กันเอง)
 void handle_ack_cmd() {
-  const uint8_t cmd = linkLastCmd();
-  if (cmd & CMD_PILL_REMIND) {
-    LOG("[cmd] pill remind -> vibrate x3\n");
-    motor_pill_remind();
-  }
-  if (cmd & CMD_FALL_CLEARED) {  // กล่อง OR คำสั่งรวมกันได้ ต้องเช็คแยกทุก bit
+  const uint8_t cmd = linkLastCmd() & (CMD_FALL_CLEARED | CMD_PILL_REMIND);
+  if (!cmd) return;
+  if (cmd & CMD_FALL_CLEARED) LOG("[cmd] fall alarm cleared at box (queued)\n");
+  if (cmd & CMD_PILL_REMIND)  LOG("[cmd] pill remind (queued)\n");
+  pending_ack_cmd |= cmd;
+}
+
+void play_pending_ack_cmd(uint32_t now) {
+  if (!pending_ack_cmd || motor_busy()) return;
+  if (motor_was_busy || now - motor_idle_since < MOTOR_CMD_GAP_MS) return;
+  if (pending_ack_cmd & CMD_FALL_CLEARED) {
+    pending_ack_cmd &= ~CMD_FALL_CLEARED;
     LOG("[cmd] fall alarm cleared at box -> long vibrate\n");
     motor_fall_cleared();
+  } else if (pending_ack_cmd & CMD_PILL_REMIND) {
+    pending_ack_cmd &= ~CMD_PILL_REMIND;
+    LOG("[cmd] pill remind -> vibrate x3\n");
+    motor_pill_remind();
   }
 }
 
 void enter_normal() {
   state = State::ST_NORMAL;
   fall_detector_reset();
-  memset(vote_p, 0, sizeof(vote_p));
-  vote_i = 0;
   // ข้อมูลการล้ม (หรือการกระแทก) ยังค้างใน ring buffer → รอให้เก็บใหม่ครบ 1 window ก่อนรันโมเดลอีก
   infer_after_sample = imu_sample_count() + IMU_WINDOW_SAMPLES;
   LOG("[state] NORMAL\n");
 }
 
-// sample ใน window ที่ขนาดความเร่ง √(x²+y²+z²) สูงสุด = จังหวะกระแทก (spec: message-format.md หัวข้อ IMU)
-ImuSample window_peak(const float *w) {
-  uint16_t best = 0;
-  float best_mag2 = -1;
-  for (uint16_t i = 0; i < IMU_WINDOW_SAMPLES; i++) {
-    const float *s = w + i * IMU_AXES;
-    const float mag2 = s[0] * s[0] + s[1] * s[1] + s[2] * s[2];  // แค่เทียบกัน ไม่ต้อง sqrt
-    if (mag2 > best_mag2) {
-      best_mag2 = mag2;
-      best = i;
-    }
-  }
-  return to_imu_sample(w + best * IMU_AXES);
-}
-
 // AI ตอบล้ม: conf / IMU มาจาก window ที่ p(fall) สูงสุดในกลุ่มที่โหวตล้ม
-void start_countdown() {
-  uint8_t best = 0;
-  for (uint8_t i = 1; i < FALL_VOTE_WINDOW; i++)
-    if (vote_p[i] > vote_p[best]) best = i;
-  const int conf = (int)(vote_p[best] * 100 + 0.5f);
+void start_countdown(const FallResult &r) {
+  const int conf = (int)(r.best_p_fall * 100.0f + 0.5f);
   state = State::ST_FALL_COUNTDOWN;
-  fall_conf = conf > 100 ? 100 : conf;
-  fall_imu = vote_imu[best];
+  fall_conf = conf > 100 ? 100 : (conf < 0 ? 0 : conf);
+  fall_imu = to_imu_sample(r.peak_sample);
   event_ms = millis();
+  // ยกเลิกการวัดชีพจรของ STATUS และคำสั่งค้างเก่า + ไม่นับปุ่มที่อาจถูกกดทับอยู่ตอนล้ม (กันปล่อยปุ่มแล้วยกเลิกเอง)
+  status_waiting_pulse = false;
+  pending_ack_cmd = 0;
+  if (pulse_busy()) pulse_sleep();
+  button_ignore_current();
   motor_on();  // สั่นตลอดช่วงนับถอยหลัง
   LOG("[state] FALL_COUNTDOWN conf=%u (กดปุ่มภายใน %lu วิ เพื่อยกเลิก)\n", fall_conf, FALL_COUNTDOWN / 1000);
 }
@@ -143,6 +135,8 @@ void start_alert(MsgType type) {
   alert_ready = false;
   alert_first = true;
   alert_tries = 0;
+  status_waiting_pulse = false;  // กัน STATUS เก่าถูกส่งทันทีหลังได้ ACK ของ alert
+  pending_ack_cmd = 0;           // ล้างคำสั่งสั่นเก่า (เช่น เตือนยา) ระหว่างแจ้งเหตุฉุกเฉิน
   if (type == PKT_SOS) event_ms = millis();
   motor_off();
   pulse_start();  // อ่านชีพจรครั้งเดียวก่อนส่ง (ถ้ากำลังวัดของ STATUS อยู่ ใช้ผลนั้นเลย)
@@ -155,19 +149,16 @@ void start_alert(MsgType type) {
 
 void send_status() {
   const PulseResult pr = pulse_last();
-  const uint16_t mv = battery_read_mv();
-  StatusPacket p = {};
+  StatusPacket p = {};  // batt_pct / batt_mv = 0 (ไม่มีแบต ใช้ไฟ USB ตาม spec 2026-12-06)
   p.hr = pr.hr;
   p.spo2 = pr.spo2;
-  p.batt_pct = battery_percent(mv);
-  p.batt_mv = mv;
   p.flags = status_flags();
   float s[IMU_AXES];
-  if (imu_ok && imu_latest(s)) p.imu = to_imu_sample(s);  // ค่า ณ ตอนส่ง, ไม่มี MPU6050 = 0
+  if (imu_ok() && imu_latest(s)) p.imu = to_imu_sample(s);  // ค่า ณ ตอนส่ง, ไม่มี MPU6050 = 0
 
   const bool ok = send_packet(PKT_STATUS, p, 1);  // spec: STATUS ส่งครั้งเดียว ไม่ retry
-  LOG("[tx] STATUS seq=%u hr=%u spo2=%u batt=%u%% (%umV) flags=0x%02X acc=%d,%d,%dmg ack=%s ch=%u\n",
-      p.hdr.seq, p.hr, p.spo2, p.batt_pct, p.batt_mv, p.flags, p.imu.acc_x, p.imu.acc_y, p.imu.acc_z,
+  LOG("[tx] STATUS seq=%u hr=%u spo2=%u flags=0x%02X acc=%d,%d,%dmg ack=%s ch=%u\n",
+      p.hdr.seq, p.hr, p.spo2, p.flags, p.imu.acc_x, p.imu.acc_y, p.imu.acc_z,
       ok ? "yes" : "no", linkChannel());
   if (ok) {
     remember_channel();
@@ -182,7 +173,10 @@ void send_fall_cancelled() {
   p.imu = fall_imu;
   const bool ok = send_packet(PKT_FALL_CANCELLED, p, FALL_CANCELLED_TRIES);
   LOG("[tx] FALL_CANCELLED conf=%u age=%lums ack=%s\n", p.conf, (unsigned long)p.age_ms, ok ? "yes" : "no");
-  if (ok) remember_channel();
+  if (ok) {
+    remember_channel();
+    handle_ack_cmd();  // กล่องล้าง pendingCmd ทุกครั้งที่ตอบ ACK — ไม่ทิ้งคำสั่งที่ฝากมากับ ACK นี้
+  }
 }
 
 // ส่ง FALL_CONFIRMED / SOS 1 รอบ (เรียกซ้ำทุกรอบ loop จนได้ ACK) — คืน true ถ้าได้ ACK
@@ -197,7 +191,6 @@ bool send_alert_once() {
     p.spo2 = pr.spo2;
     p.conf = fall_conf;
     p.age_ms = age;
-    p.batt_pct = alert_batt;
     p.imu = fall_imu;
     ok = send_packet(PKT_FALL_CONFIRMED, p, 1, same_seq);
   } else {
@@ -205,7 +198,6 @@ bool send_alert_once() {
     p.hr = pr.hr;
     p.spo2 = pr.spo2;
     p.age_ms = age;
-    p.batt_pct = alert_batt;
     ok = send_packet(PKT_SOS, p, 1, same_seq);
   }
   alert_first = false;
@@ -221,10 +213,9 @@ bool send_alert_once() {
 void power_off() {
   LOG("[state] OFF\n");
   motor_off();
-  PowerOffPacket p = {};
-  p.batt_pct = battery_percent(battery_read_mv());
+  PowerOffPacket p = {};  // batt_pct = 0 ตาม spec (2026-12-06)
   const bool ok = send_packet(PKT_POWER_OFF, p, POWER_OFF_TRIES);
-  LOG("[tx] POWER_OFF batt=%u%% ack=%s\n", p.batt_pct, ok ? "yes" : "no");
+  LOG("[tx] POWER_OFF ack=%s\n", ok ? "yes" : "no");
   if (ok) remember_channel();
 
   motor_power_off();
@@ -259,11 +250,11 @@ void setup() {
 
   motor_begin();
   button_begin(true);  // ปุ่มที่กดค้างไว้ตอนบูต (กดปลุก) ไม่นับเป็นการกด
-  battery_begin();
 
-  imu_ok = imu_begin();  // Wire.begin อยู่ในนี้ → ต้องมาก่อน pulse_begin
+  Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL, I2C_FREQ_HZ);
+  imu_begin();
   pulse_begin();
-  model_ok = fall_detector_begin();
+  model_ok = fall_detector_begin(window_buf);  // รันทดสอบจริงตอนบูตตาม spec FLAG_MODEL_OK
 
   WiFi.mode(WIFI_STA);
   const bool link_ok = linkBegin(gateway_mac);
@@ -273,13 +264,13 @@ void setup() {
   LOG("wake=%s mac=%s ch=%u\n", woke_by_button ? "button" : "power-on", WiFi.macAddress().c_str(), linkChannel());
   LOG("gateway=%02X:%02X:%02X:%02X:%02X:%02X link=%s\n", gateway_mac[0], gateway_mac[1], gateway_mac[2],
       gateway_mac[3], gateway_mac[4], gateway_mac[5], link_ok ? "OK" : "FAIL");
-  LOG("MPU6050=%s MAX30102=%s model=%s\n", imu_ok ? "OK" : "NOT FOUND", pulse_ok() ? "OK" : "NOT FOUND",
+  LOG("MPU6050=%s MAX30102=%s model=%s\n", imu_ok() ? "OK" : "NOT FOUND", pulse_ok() ? "OK" : "NOT FOUND",
       model_ok ? "OK" : "FAIL");
 
   motor_boot();
   enter_normal();
   // spec: STATUS ทันทีตอนบูต ให้กล่องรู้ flags ก่อน packet อื่น (ยังไม่มีชีพจร hr = spo2 = 0)
-  imu_update();
+  if (imu_ok()) imu_update();
   send_status();
   next_status_ms = millis() + FIRST_STATUS_DELAY_MS;  // รอบถัดไปวัดชีพจรจริงแล้วส่ง
 }
@@ -289,6 +280,12 @@ void loop() {
 
   imu_update();
   motor_update();
+  if (motor_busy()) {
+    motor_was_busy = true;
+  } else if (motor_was_busy) {
+    motor_was_busy = false;
+    motor_idle_since = now;
+  }
   pulse_update();
   const ButtonEvent ev = button_update();
   static bool btn_was_down = false;
@@ -299,10 +296,13 @@ void loop() {
   if (ev != BTN_NONE) LOG("[btn] event=%d state=%d\n", ev, (int)state);
 
   // เซนเซอร์หาย (สายหลวม) → ลองใหม่เป็นระยะ
-  if (!imu_ok && now - last_imu_retry >= SENSOR_RETRY_MS) {
+  if (!imu_ok() && now - last_imu_retry >= SENSOR_RETRY_MS) {
     last_imu_retry = now;
-    imu_ok = imu_begin();
-    if (imu_ok) LOG("[imu] MPU6050 found\n");
+    if (imu_begin()) {
+      fall_detector_reset();
+      infer_after_sample = IMU_WINDOW_SAMPLES;  // imu_begin() รีเซ็ต sample count เป็น 0
+      LOG("[imu] MPU6050 found\n");
+    }
   }
   if (!pulse_ok() && !pulse_busy() && now - last_pulse_retry >= SENSOR_RETRY_MS) {
     last_pulse_retry = now;
@@ -311,30 +311,29 @@ void loop() {
 
   switch (state) {
     case State::ST_NORMAL: {
-      if (ev == BTN_SHORT && motor_busy()) motor_off();  // กดสั้น = หยุดสั่น (เตือนยา / เคลียร์ alarm ฯลฯ)
+      if (ev == BTN_SHORT && (motor_busy() || pending_ack_cmd)) {  // กดสั้น = หยุดสั่น + ล้างคิวสั่นที่ค้าง
+        motor_off();
+        pending_ack_cmd = 0;
+      }
+      play_pending_ack_cmd(now);
       if (ev == BTN_SOS_READY) motor_sos_ready();  // ครบ 3 วิ: สั่นสั้นบอกว่าปล่อยได้แล้ว
       if (ev == BTN_SOS) { start_alert(PKT_SOS); break; }
       if (ev == BTN_POWER_OFF) power_off();
 
       // AI: รันทุก FALL_INFER_INTERVAL_MS เมื่อมีข้อมูลครบ 2 วิ
-      if (model_ok && imu_ok && imu_window_ready() && imu_sample_count() >= infer_after_sample &&
+      if (model_ok && imu_ok() && imu_window_ready() && imu_sample_count() >= infer_after_sample &&
           now - last_infer_ms >= FALL_INFER_INTERVAL_MS) {
         last_infer_ms = now;
         imu_copy_window(window_buf);
         const FallResult r = fall_detector_run(window_buf);
         model_last_ok = r.ok;
         infer_runs++;
-        if (r.ok) {  // fall_detector นับโหวตเฉพาะรอบที่รันสำเร็จ → ring นี้ก็เหมือนกัน
-          vote_p[vote_i] = r.vote ? r.p_fall : 0;
-          if (r.vote) vote_imu[vote_i] = window_peak(window_buf);
-          vote_i = (vote_i + 1) % FALL_VOTE_WINDOW;
-        }
         if (r.ok && (r.p_fall >= FALL_PROB_THRESHOLD || infer_runs % 20 == 0)) {
           LOG("[ai] p_fall=%.2f peak=%.2fg vote=%d dsp=%dms nn=%dms imu_missed=%lu\n", r.p_fall, r.peak_g, r.vote, r.dsp_ms, r.nn_ms,
               (unsigned long)imu_missed_samples());
         }
         if (r.detected) {
-          start_countdown();
+          start_countdown(r);
           break;
         }
       }
@@ -375,13 +374,13 @@ void loop() {
       if (!alert_ready) {
         if (pulse_busy()) break;  // รอวัดชีพจรเสร็จ
         alert_ready = true;
-        alert_batt = battery_percent(battery_read_mv());
-        LOG("[alert] hr=%u spo2=%u batt=%u%%\n", pulse_last().hr, pulse_last().spo2, alert_batt);
+        LOG("[alert] hr=%u spo2=%u\n", pulse_last().hr, pulse_last().spo2);
       }
       if (send_alert_once()) {  // ส่งซ้ำทุก ACK_TIMEOUT จนกว่าจะได้ ACK
         remember_channel();
         motor_alert_sent();  // สั่น 2 ทีสั้นๆ บอกผู้สวมว่ากล่องได้รับแล้ว
         handle_ack_cmd();
+        button_ignore_current();  // กันปุ่มที่กดค้างมาจากช่วง ALERT_SENDING หลุดไปทำงานใน NORMAL
         enter_normal();
       }
       break;

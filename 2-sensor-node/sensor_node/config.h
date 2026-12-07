@@ -15,13 +15,7 @@
 #define PIN_BUTTON           3
 // มอเตอร์: D10 = GPIO10 → ขา base/gate ของทรานซิสเตอร์ (ใส่ R pull-down ที่ base กันมอเตอร์หมุนตอน deep sleep)
 #define PIN_MOTOR            10
-// แบต: D0 = GPIO2 (ADC1) ผ่าน voltage divider 1:2 จาก BAT+ (เช่น 2 × 220k) XIAO ไม่มี divider ในตัว
-#define PIN_BATT_ADC         2
-
-// ---------- แบตเตอรี่ ----------
-#define BATT_ENABLED         1      // 0 = ยังไม่ได้ต่อ divider → ส่ง batt_mv = 0, batt_pct = 100 (กันกล่องเตือนแบตต่ำผิดๆ)
-#define BATT_DIVIDER         2.0f   // แรงดันจริง = แรงดันที่ขา ADC × ค่านี้
-#define BATT_SAMPLES         16     // อ่านกี่ครั้งแล้วเฉลี่ย
+// แบต: ตัดออกแล้ว (ใช้ไฟ USB) — ช่อง batt_pct / batt_mv ใน packet ส่ง 0 เสมอตาม spec (2026-12-06)
 
 // ---------- MAX30102 (ชีพจร / SpO2) ----------
 // sensor ตั้งที่ 100 Hz เฉลี่ย 4 → ได้ 25 sample/วิ, ปิดเครื่อง (shutdown) ไว้ระหว่างรอบเพื่อประหยัดไฟ
