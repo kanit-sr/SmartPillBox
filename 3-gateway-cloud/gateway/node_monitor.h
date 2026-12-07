@@ -3,7 +3,7 @@
 //
 // ทุก packet ใหม่ (ไม่ซ้ำ) → field ของ node นั้นครบชุด 1 message (node<n>_state, node<n>_online
 //   + hr/spo2/IMU/conf ตาม flags) → netpiePublishNode()
-// event ของ node: low_battery, node_power_off, node_offline, fall_confirmed, sos, fall_cancelled
+// event ของ node: node_power_off, node_offline, fall_confirmed, sos, fall_cancelled (ไม่มี low_battery แล้ว 2026-12-06)
 // FALL_CONFIRMED / SOS / FALL_CANCELLED ส่งต่อให้ box_task ทาง alarm_queue
 #pragma once
 #include <stdint.h>

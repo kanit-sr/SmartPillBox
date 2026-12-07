@@ -105,12 +105,12 @@ void pillMute() {
   }
 }
 
-void pillStartNow() {
+void pillStartNow(bool fallActive) {
   if (state != PILL_IDLE) return;
   struct tm t;
   char hhmm[6] = "test";
   if (localNow(&t)) snprintf(hhmm, sizeof(hhmm), "%02d:%02d", t.tm_hour, t.tm_min);
-  startRemind(hhmm, false);
+  startRemind(hhmm, fallActive);
 }
 
 PillState pillState() { return state; }

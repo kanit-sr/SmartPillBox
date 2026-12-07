@@ -16,7 +16,7 @@ void pillLoop(bool fallActive);
 // ปุ่มกล่องตอนเตือนยา = ปิดเสียง (ไม่ใช่ "กินแล้ว")
 void pillMute();
 // เริ่มเตือนยาทันที (คำสั่งทดสอบทาง Serial)
-void pillStartNow();
+void pillStartNow(bool fallActive = false);
 PillState pillState();
 // อยู่ใน 30 นาที (PILL_MISSED_MS) ของมื้อยาไหม แม้กินแล้ว (กลอนปลดค้างจนครบ 30 นาที, state-diagram.md 2.1)
 // ดูจากเวลาจริง (NTP) เทียบกับตาราง และจากรอบเตือนที่เริ่มด้วยคำสั่ง p

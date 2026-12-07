@@ -51,9 +51,15 @@ static void go(LatchState s) {
 }
 
 void latchBegin() {
-  state = LATCH_LOCKED;
-  servoTo(SERVO_LOCK_DEG);
-  Serial.println("[latch] LOCKED (เปิดเครื่อง)");
+  if (lidOpen()) {  // ห้ามล็อกตอนฝาเปิด (state-diagram.md 2.1) — พอฝาปิดจะล็อกเองใน latchLoop
+    state = LATCH_UNLOCKED;
+    servoTo(SERVO_UNLOCK_DEG);
+    Serial.println("[latch] UNLOCKED (เปิดเครื่องขณะฝาเปิด รอฝาปิดแล้วล็อก)");
+  } else {
+    state = LATCH_LOCKED;
+    servoTo(SERVO_LOCK_DEG);
+    Serial.println("[latch] LOCKED (เปิดเครื่อง)");
+  }
 }
 
 void latchLoop(bool inSlot) {

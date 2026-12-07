@@ -69,7 +69,7 @@ void fallClear(const char* by) {
   char d[48];
   snprintf(d, sizeof(d), "{\"by\":\"%s\",\"after_s\":%lu}", by, (millis() - startMs) / 1000);
   netpieEvent("fall_acknowledged", d, 0, alarmNodes[0]);
-  linkSetAckCmd(CMD_FALL_CLEARED);  // บอกกำไลใน ACK ถัดไป (ครั้งเดียว)
+  for (int i = 0; i < alarmN; i++) linkSetAckCmd(CMD_FALL_CLEARED, alarmNodes[i]);  // บอกเฉพาะ node ที่เกิดเหตุ
   Serial.printf("[fall] เคลียร์ alarm %d node โดย %s\n", alarmN, by);
   alarmN = 0;  // box_alarm_nodes = [] → box_task publish ทันที (ไม่แตะ node<n>_state)
 }

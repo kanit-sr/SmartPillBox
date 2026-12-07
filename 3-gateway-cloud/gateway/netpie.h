@@ -61,6 +61,8 @@ struct NetCmd {
   uint8_t    nodes[MAX_NODES];          // NETCMD_RESTORE_ALARM
 };
 bool netpieTakeCmd(NetCmd* out);
+// box_task เรียกหลังประมวลผล NETCMD_RESTORE_ALARM แล้ว เพื่อปลดล็อก alarmRestorePending
+void netpieRestoreApplied();
 
 // ---------- กล่องรีบูต: node เดิมจาก shadow (box_nodes + node<n>_state) ----------
 // link_task เรียกเป็นระยะ คืน true ครั้งเดียวหลังได้คำตอบ @shadow/data/get ครั้งแรก

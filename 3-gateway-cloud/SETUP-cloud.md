@@ -6,9 +6,9 @@
    - ถ้ายังไม่มี: สร้าง Project → Device Groups → สร้างกลุ่ม → Devices → สร้าง device ใส่ alias `pillbox` แล้วย้ายเข้ากลุ่ม
 2. เปิด device → **Key** → copy Client ID / Token / Secret ไปใส่ `secrets.h`
 3. แท็บ **Schema** → วางเนื้อหา [netpie-device-schema.json](../1-system-architect/docs/netpie-device-schema.json) → Save
-   - field ของกำไลแยกต่อ node ด้วย suffix `_<node_id>` (`hr_1`, `spo2_1`, `batt_1`, ...) ตาม [netpie-schema.md](../1-system-architect/docs/netpie-schema.md)
-   - field ที่มี `store` (`hr_1`, `spo2_1`, `batt_1`, `temp`, `hum`) จะเก็บลง **Feed** เป็นกราฟย้อนหลัง 30 วัน
-   - schema ตั้ง `additionalProperties: true` node ที่ 4 ขึ้นไปจึงเกิด field ใน shadow ได้เอง (แค่ไม่ถูกตรวจชนิด)
+   - field แยกกลุ่มด้วย prefix `node<n>_` และ `box_` (`node1_hr`, `node1_acc_x`, `box_temp`, `box_locked`, ...) ตาม [netpie-schema.md](../1-system-architect/docs/netpie-schema.md)
+   - field ที่มี `store` 10 ตัว (IMU 6 แกน + `node1_state` + `node1_conf` + `node2_state` + `node3_state`) จะเก็บลง **Feed** เป็นกราฟย้อนหลัง 30 วัน
+   - schema ตั้ง `additionalProperties: false` (ประกาศครบ 3 node) ถ้าเพิ่ม node ที่ 4 ต้องเพิ่ม `node4_state`, `node4_online` ใน schema ก่อน
 4. เปิด **Feed** ของ device (สวิตช์ Store / Feed เปิดอยู่)
 5. dashboard ต้องอยู่ใน project เดียวกัน และ device ต้องอยู่ใน group ที่ dashboard ผูกไว้
 
@@ -43,7 +43,7 @@ curl -H "Authorization: Bearer $LINE_TOKEN" https://api.line.me/v2/bot/message/q
 | Serial แสดง | สาเหตุ |
 |---|---|
 | `ต่อ MQTT ไม่ได้ state=5` | Client ID / Token / Secret ผิด |
-| `ต่อ MQTT ไม่ได้ state=-2` | ยังต่อเน็ตไม่ได้ / ต่อ `mqtt.netpie.io:1883` ไม่ได้ (Wi-Fi บางที่บล็อกพอร์ตนี้) |
+| `ต่อ MQTT ไม่ได้ state=-2` | ยังต่อเน็ตไม่ได้ / ต่อ `mqtt.netpie.io:8883` ไม่ได้ (Wi-Fi บางที่บล็อกพอร์ตนี้) |
 | ต่อได้แต่ shadow ไม่ขึ้นค่า | field ไม่อยู่ใน Device Schema หรือชนิดไม่ตรง |
 | `[LINE] HTTP 401` | `LINE_TOKEN` ผิด / ถูก reissue |
 | `[LINE] HTTP 429` | โควตาข้อความเดือนนี้หมด หรือยิงถี่เกิน |

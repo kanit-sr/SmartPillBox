@@ -22,6 +22,8 @@
 #define RECONNECT_MS       5000UL
 #define FLUSH_BACKOFF_MS   5000UL      // ส่ง event ไม่ผ่าน รอเท่านี้ก่อนลองใหม่
 #define LINE_RETRY_MS      10000UL     // LINE ส่งไม่ผ่านชั่วคราว รอเท่านี้ก่อนลองใหม่
+#define SHADOW_RESTORE_WAIT_MS 3000UL  // รอคำตอบ @shadow/data/get ตอนบูตก่อน publish box_*
+#define SHADOW_GET_RETRY_MS    2000UL  // ขอ @shadow/data/get ซ้ำถ้าคำตอบแรกหาย
 #define NET_QUEUE_LEN      10
 #define NODE_JSON_LEN      384         // field ของ node 1 packet (STATUS ของ node 1 ~260 ตัวอักษร)
 #define LINE_QUEUE_LEN     10
@@ -55,6 +57,7 @@ static BoxSnapshot box;                // ป้องกันด้วย snap
 static uint8_t boxNodes[MAX_NODES];
 static uint8_t boxNodeN = 0;
 static bool boxDirty = true;           // field สำคัญของกล่องเปลี่ยน รอ publish
+static bool alarmRestorePending = false;  // รอ box_task รับ NETCMD_RESTORE_ALARM กัน publishBox ทับเป็น []
 
 static uint32_t evId = 0;              // ป้องกันด้วย miscMtx
 static bool restoreReady = false;
@@ -69,7 +72,9 @@ static PubSubClient mqtt(net);
 static char sched[MAX_PILL_SLOTS][6];
 static int schedN = 0;
 static bool gotFirstGet = false;
-static long clearReqSeen = -1;         // box_clear_alarm_req ล่าสุดที่เห็น (-1 = ยังไม่รู้)
+static bool restoreTimedOut = false;
+static uint32_t firstConnectMs = 0, lastGetReqMs = 0;
+static int64_t clearReqSeen = -1;      // box_clear_alarm_req ล่าสุดที่เห็น (-1 = ยังไม่รู้, 64-bit รองรับ ms ด้วย)
 static uint32_t lastPublishMs = 0, lastBoxPublishMs = 0;
 
 static bool timeValid() { return time(nullptr) > 1700000000; }
@@ -82,11 +87,23 @@ bool netpieOnline() { return online; }
 
 void netpieBoxUpdate(const BoxSnapshot& s) {
   xSemaphoreTake(snapMtx, portMAX_DELAY);
-  bool changed = s.lidOpen != box.lidOpen || s.locked != box.locked || s.person != box.person ||
-                 strcmp(s.state, box.state) != 0 || s.alarmN != box.alarmN ||
-                 memcmp(s.alarmNodes, box.alarmNodes, s.alarmN) != 0;
-  box = s;
+  BoxSnapshot next = s;
+  if (alarmRestorePending) {
+    // box_task ยังไม่ได้รับ NETCMD_RESTORE_ALARM → รักษา alarmNodes ที่เพิ่ง restore ไว้ก่อน
+    next.alarmN = box.alarmN;
+    memcpy(next.alarmNodes, box.alarmNodes, box.alarmN);
+  }
+  bool changed = next.lidOpen != box.lidOpen || next.locked != box.locked || next.person != box.person ||
+                 strcmp(next.state, box.state) != 0 || next.alarmN != box.alarmN ||
+                 memcmp(next.alarmNodes, box.alarmNodes, next.alarmN) != 0;
+  box = next;
   if (changed) boxDirty = true;
+  xSemaphoreGive(snapMtx);
+}
+
+void netpieRestoreApplied() {
+  xSemaphoreTake(snapMtx, portMAX_DELAY);
+  alarmRestorePending = false;
   xSemaphoreGive(snapMtx);
 }
 
@@ -125,7 +142,7 @@ bool netpieEvent(const char* ev, const char* dJson, time_t ts, uint8_t node) {
     n = snprintf(it.json, SF_LEN, "{\"ev\":\"%s\",\"ts\":0,\"ms\":%lu,\"id\":%lu,\"node\":%u,\"d\":%s}", ev,
                  (unsigned long)ms, (unsigned long)id, node, dJson);
   }
-  if (n >= SF_LEN) return false;
+  if (n < 0 || n >= SF_LEN) return false;
   bool ok = xQueueSend(netQueue, &it, 0) == pdTRUE;
 
   if (lineWantsEvent(ev)) {
@@ -136,7 +153,12 @@ bool netpieEvent(const char* ev, const char* dJson, time_t ts, uint8_t node) {
     li.ms = ms;
     li.id = id;
     li.node = node;
-    if (xQueueSend(lineQueue, &li, 0) != pdTRUE) Serial.printf("[LINE] คิวเต็ม ทิ้ง %s\n", ev);
+    if (xQueueSend(lineQueue, &li, 0) != pdTRUE) {
+      LineItem dropped;
+      xQueueReceive(lineQueue, &dropped, 0);  // คิวเต็ม: ทิ้งอันเก่าสุด เก็บเหตุล่าสุด (เช่น ล้ม/SOS)
+      Serial.printf("[LINE] คิวเต็ม ทิ้งอันเก่า %s\n", dropped.ev);
+      xQueueSend(lineQueue, &li, 0);
+    }
   }
   return ok;
 }
@@ -231,6 +253,11 @@ static void sendClearCmd(const char* from) {
 }
 
 // กล่องรีบูต: อ่าน box_nodes + node<n>_state + box_alarm_nodes จากคำตอบ @shadow/data/get ครั้งแรก
+static void mergeUnique(uint8_t* dst, uint8_t* dstN, uint8_t id) {
+  for (uint8_t i = 0; i < *dstN; i++) if (dst[i] == id) return;
+  if (*dstN < MAX_NODES) dst[(*dstN)++] = id;
+}
+
 static void restoreFromShadow(JsonObjectConst data) {
   xSemaphoreTake(miscMtx, portMAX_DELAY);
   restoreN = 0;
@@ -252,7 +279,17 @@ static void restoreFromShadow(JsonObjectConst data) {
     int id = v | 0;
     if (id > NODE_ID_BOX && id < NODE_ID_RESERVED && c.n < MAX_NODES) c.nodes[c.n++] = id;
   }
-  if (c.n > 0) xQueueSend(cmdQueue, &c, pdMS_TO_TICKS(100));
+  bool alarmQueued = c.n > 0 && xQueueSend(cmdQueue, &c, pdMS_TO_TICKS(100)) == pdTRUE;
+
+  // merge เข้า snapshot ทันที กัน publishShadow รอบแรกเขียน [] ทับค่าใน shadow ก่อน link_task / box_task รับไปทำ
+  xSemaphoreTake(snapMtx, portMAX_DELAY);
+  for (int i = 0; i < restoreN; i++) mergeUnique(boxNodes, &boxNodeN, restoreIds[i]);
+  if (alarmQueued) {
+    for (uint8_t i = 0; i < c.n; i++) mergeUnique(box.alarmNodes, &box.alarmN, c.nodes[i]);
+    alarmRestorePending = true;
+  }
+  boxDirty = true;
+  xSemaphoreGive(snapMtx);
   Serial.printf("[netpie] คืนค่าจาก shadow: %d node, alarm ค้าง %u node\n", restoreN, c.n);
 }
 
@@ -277,8 +314,8 @@ static void onMessage(char* topic, byte* payload, unsigned int len) {
   // ทางสำรองของปุ่มเคลียร์: dashboard เขียน box_clear_alarm_req (epoch) ใหม่
   JsonVariantConst reqV = data["box_clear_alarm_req"];
   if (!reqV.isNull()) {
-    long req = (long)reqV.as<double>();  // dashboard อาจเขียนเป็นทศนิยม (Date.now()/1000)
-    if (!isGet && clearReqSeen >= 0 && req != clearReqSeen) sendClearCmd("dashboard shadow");
+    int64_t req = (int64_t)reqV.as<double>();  // dashboard อาจเขียนเป็นวินาทีหรือ ms (Date.now())
+    if (clearReqSeen >= 0 && req != clearReqSeen) sendClearCmd("dashboard shadow");
     clearReqSeen = req;  // ค่าตอนบูต (get) ถือเป็นค่าเดิม ไม่เคลียร์
   } else if (isGet && clearReqSeen < 0) {
     clearReqSeen = 0;
@@ -309,10 +346,13 @@ static bool publishShadow(const char* nodeJson) {
   data["box_locked"] = box.locked;
   data["box_person"] = box.person;
   data["box_state"] = box.state;
-  JsonArray an = data["box_alarm_nodes"].to<JsonArray>();
-  for (int i = 0; i < box.alarmN; i++) an.add(box.alarmNodes[i]);
-  JsonArray bn = data["box_nodes"].to<JsonArray>();
-  for (int i = 0; i < boxNodeN; i++) bn.add(boxNodes[i]);
+  // ยังไม่ได้คำตอบ @shadow/data/get ตอนบูต → ห้ามเขียน box_alarm_nodes / box_nodes ทับค่าเดิมใน shadow
+  if (gotFirstGet) {
+    JsonArray an = data["box_alarm_nodes"].to<JsonArray>();
+    for (int i = 0; i < box.alarmN; i++) an.add(box.alarmNodes[i]);
+    JsonArray bn = data["box_nodes"].to<JsonArray>();
+    for (int i = 0; i < boxNodeN; i++) bn.add(boxNodes[i]);
+  }
   boxDirty = false;
   xSemaphoreGive(snapMtx);
 
@@ -335,8 +375,13 @@ static bool publishEvent(const char* json) {
   if ((e["ts"] | 0L) == 0) {
     time_t now = netpieNow();
     if (!now) return false;  // รอ NTP ก่อน
-    e["ts"] = (long)(now - (time_t)((millis() - (uint32_t)(e["ms"] | 0UL)) / 1000UL));
+    long ts = (long)(now - (time_t)((millis() - (uint32_t)(e["ms"] | 0UL)) / 1000UL));
+    e["ts"] = ts;
     e.remove("ms");
+    if (!strcmp(e["ev"] | "", "node_offline") && (e["d"]["last_seen"] | 0L) == 0) {
+      long est = ts - (long)(NODE_TIMEOUT / 1000UL);
+      e["d"]["last_seen"] = est > 0 ? est : ts;
+    }
   }
   String body;
   serializeJson(e, body);
@@ -352,6 +397,7 @@ static bool connectMqtt() {
   mqtt.subscribe(TOPIC_SHADOW_CHG);
   mqtt.subscribe("@private/#");
   mqtt.publish(TOPIC_SHADOW_GET, "");  // ตารางยา + node เดิม + alarm ค้าง (สำคัญตอนบูต)
+  lastGetReqMs = millis();
   Serial.println("[netpie] ต่อ NETPIE (TLS 8883) แล้ว");
   return true;
 }
@@ -387,18 +433,29 @@ static void netpieTask(void*) {
 
     mqtt.loop();
     uint32_t now = millis();
+    if (!gotFirstGet) {
+      if (firstConnectMs == 0) firstConnectMs = now ? now : 1;
+      if (now - lastGetReqMs >= SHADOW_GET_RETRY_MS) {
+        lastGetReqMs = now;
+        mqtt.publish(TOPIC_SHADOW_GET, "");  // ขอซ้ำถ้าคำตอบแรกหาย
+      }
+      if (!restoreTimedOut && now - firstConnectMs >= SHADOW_RESTORE_WAIT_MS) restoreTimedOut = true;
+    }
 
+    bool restoreDone = gotFirstGet || restoreTimedOut;
     bool dirty;
     xSemaphoreTake(snapMtx, portMAX_DELAY);
     dirty = boxDirty;
     xSemaphoreGive(snapMtx);
-    if (!wasConnected) {
-      publishShadow(nullptr);  // เน็ตเพิ่งกลับ: ค่าปัจจุบันของกล่อง
-      wasConnected = true;
-    } else if (dirty && now - lastBoxPublishMs >= BOX_PUBLISH_MIN_MS) {
-      publishShadow(nullptr);  // เปิดฝา / ล็อก / เคลียร์ alarm ฯลฯ ต้องเห็นทันที
-    } else if (now - lastPublishMs >= STATUS_INTERVAL) {
-      publishShadow(nullptr);  // เงียบเกิน 60 วิ (ไม่มี node online) ให้ box_temp / box_hum ไม่ค้าง
+    if (restoreDone) {
+      if (!wasConnected) {
+        publishShadow(nullptr);  // เน็ตเพิ่งกลับ (หลัง restore จาก shadow แล้ว): ค่าปัจจุบันของกล่อง
+        wasConnected = true;
+      } else if (dirty && now - lastBoxPublishMs >= BOX_PUBLISH_MIN_MS) {
+        publishShadow(nullptr);  // เปิดฝา / ล็อก / เคลียร์ alarm ฯลฯ ต้องเห็นทันที
+      } else if (now - lastPublishMs >= STATUS_INTERVAL) {
+        publishShadow(nullptr);  // เงียบเกิน 60 วิ (ไม่มี node online) ให้ box_temp / box_hum ไม่ค้าง
+      }
     }
 
     if (sfSize() > 0 && (int32_t)(now - tFlushRetry) >= 0) {
@@ -428,11 +485,13 @@ static void lineTask(void*) {
       char key[32];  // ค่าคงที่ต่อ event → retry แล้ว LINE ไม่ส่งซ้ำ
       snprintf(key, sizeof(key), "%lu_%lu", it.ts ? (unsigned long)it.ts : (unsigned long)it.ms,
                (unsigned long)it.id);
-      if (lineSend(text, key) == LINE_RETRY) {
+      LineResult res = lineSend(text, key);
+      if (res == LINE_RETRY) {
         vTaskDelay(pdMS_TO_TICKS(LINE_RETRY_MS));
         continue;
       }
-      Serial.printf("[LINE] ส่งแล้ว %s\n", it.ev);
+      if (res == LINE_OK) Serial.printf("[LINE] ส่งแล้ว %s\n", it.ev);
+      else Serial.printf("[LINE] ทิ้ง %s (ส่งไม่ได้ถาวร)\n", it.ev);
     }
     xQueueReceive(lineQueue, &it, 0);
   }

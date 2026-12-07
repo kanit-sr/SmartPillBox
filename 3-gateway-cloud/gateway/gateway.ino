@@ -4,14 +4,14 @@
 //
 // FreeRTOS 4 task (E1) ทุกตัวอยู่ core 1, core 0 ปล่อยให้ Wi-Fi / ESP-NOW, loop() ถูกลบทิ้ง
 //   link_task   (4) packet จากกำไล → ตาราง node / shadow ของ node / event ของ node, node timeout
-//                   (ACK ตอบทันทีใน espnow_link ตอนรับ packet)
+//                   (ตอบ ACK ทันทีใน linkLoop ผ่าน mutex ack_cmd)
 //   box_task    (3) ปุ่ม + reed (ISR, E2), DHT11, ultrasonic, ตารางยา, fall alarm, กลอน, LED / buzzer
 //   netpie_task (2) MQTT over TLS (E5), shadow / event, store_forward, NTP     — netpie.cpp
 //   LINE_task   (1) HTTPS LINE ทีละข้อความ                                     — netpie.cpp
 //
 // คำสั่งทดสอบใน Serial Monitor (115200):
 //   p = เริ่มเตือนยาทันที   f = จำลองล้ม (node 1)   s = จำลอง SOS (node 1)   c = จำลองกำไลยกเลิก
-//   b = จำลอง STATUS แบต 15% (node 1)   t = บังคับที่เก็บยาร้อนเกิน   u = ปลดกลอนฉุกเฉิน
+//   b = จำลอง STATUS ปกติ (node 1)   t = บังคับที่เก็บยาร้อนเกิน   u = ปลดกลอนฉุกเฉิน
 //   x = เคลียร์ alarm (เหมือนกดปุ่มสั้น)   ? = พิมพ์สถานะ
 #include <WiFi.h>
 #include "protocol.h"
@@ -56,7 +56,7 @@ static void linkTask(void*) {
     SimPacket sp;
     while (xQueueReceive(simQueue, &sp, 0) == pdTRUE) onPacket(sp.data[1], sp.data, sp.len, false);
 
-    if (millis() - lastCheck >= 1000) {
+    if (millis() - lastCheck >= 200) {
       lastCheck = millis();
       nodeMonitorLoop();  // node timeout + คืนตาราง node จาก shadow
     }
@@ -156,19 +156,19 @@ static void printStatus() {
 static void handleSerial() {
   while (Serial.available()) {
     char c = Serial.read();
-    if (c == 'p') pillStartNow();
+    if (c == 'p') pillStartNow(fallActive());
     if (c == 't') sensorsForceStorageBad();
     if (c == 'u') latchEmergency(pillInSlot());
     if (c == 'x') fallClear("button");
     if (c == '?') printStatus();
     if (c == 'f') {
       FallConfirmedPacket p = {};
-      p.hr = 110; p.spo2 = 95; p.conf = 91; p.batt_pct = 80;
+      p.hr = 110; p.spo2 = 95; p.conf = 91;
       simulate(PKT_FALL_CONFIRMED, p);
     }
     if (c == 's') {
       SosPacket p = {};
-      p.hr = 100; p.spo2 = 96; p.batt_pct = 80;
+      p.hr = 100; p.spo2 = 96;
       simulate(PKT_SOS, p);
     }
     if (c == 'c') {
@@ -177,8 +177,8 @@ static void handleSerial() {
       simulate(PKT_FALL_CANCELLED, p);
     }
     if (c == 'b') {
-      StatusPacket p = {};
-      p.hr = 75; p.spo2 = 97; p.batt_pct = 15; p.batt_mv = 3500;
+      StatusPacket p = {};  // batt_pct / batt_mv = 0 ตาม spec 2026-12-06
+      p.hr = 75; p.spo2 = 97;
       p.flags = FLAG_MAX30102_OK | FLAG_MPU6050_OK | FLAG_MODEL_OK;
       p.imu.acc_z = 1000;
       simulate(PKT_STATUS, p);
@@ -198,7 +198,7 @@ static void boxTask(void*) {
     while (netpieTakeCmd(&cmd)) {
       if (cmd.kind == NETCMD_CLEAR_ALARM) fallClear("dashboard");
       else if (cmd.kind == NETCMD_SCHEDULE) pillSetSchedule(cmd.slots, cmd.n);
-      else if (cmd.kind == NETCMD_RESTORE_ALARM) fallRestore(cmd.nodes, cmd.n);
+      else if (cmd.kind == NETCMD_RESTORE_ALARM) { fallRestore(cmd.nodes, cmd.n); netpieRestoreApplied(); }
     }
 
     // เหตุล้ม / SOS / ยกเลิก จาก link_task

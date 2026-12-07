@@ -4,6 +4,7 @@
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
+#include "protocol.h"
 #include "secrets.h"
 
 // ---------- สร้าง UUID คงที่จาก retryKey (key เดิม → UUID เดิม) ----------
@@ -69,7 +70,7 @@ LineResult lineSend(const char* text, const char* retryKey) {
 // ---------- ข้อความของแต่ละ event ----------
 bool lineWantsEvent(const char* ev) {
   static const char* const evs[] = {"fall_confirmed", "sos", "fall_unanswered", "fall_acknowledged",
-                                    "pill_missed", "low_battery", "node_offline", "storage_warn"};
+                                    "pill_missed", "node_offline", "storage_warn"};
   for (const char* e : evs) if (!strcmp(ev, e)) return true;
   return false;
 }
@@ -103,18 +104,23 @@ bool lineTextForEvent(const char* ev, time_t ts, const char* d, time_t now, uint
   } else if (!strcmp(ev, "sos")) {
     snprintf(out, outLen, "🆘 มีการกดขอความช่วยเหลือ (SOS)%s เวลา %s ชีพจร %s SpO2 %s%%", nd, t, hr, sp);
   } else if (!strcmp(ev, "fall_unanswered")) {
-    snprintf(out, outLen, "⚠️ ยังไม่มีคนรับเหตุล้ม%s (ผ่านไป %d นาที)", nd, (int)(doc["after_s"] | 600) / 60);
+    int afterS = (int)(doc["after_s"] | 600);
+    if (afterS < 60) snprintf(out, outLen, "⚠️ ยังไม่มีคนรับเหตุล้ม%s (ผ่านไป %d วินาที)", nd, afterS);
+    else snprintf(out, outLen, "⚠️ ยังไม่มีคนรับเหตุล้ม%s (ผ่านไป %d นาที)", nd, afterS / 60);
   } else if (!strcmp(ev, "fall_acknowledged")) {
     const char* by = doc["by"] | "button";
     snprintf(out, outLen, "✅ มีคนรับเหตุแล้ว เวลา %s (%s)", t,
              strcmp(by, "dashboard") == 0 ? "กดจาก dashboard" : "กดปุ่มที่กล่องยา");
   } else if (!strcmp(ev, "pill_missed")) {
     snprintf(out, outLen, "💊 ยังไม่ได้กินยามื้อ %s (เลยมา 30 นาที)", (const char*)(doc["slot"] | "?"));
-  } else if (!strcmp(ev, "low_battery")) {
-    snprintf(out, outLen, "🔋 แบตกำไล%s เหลือ %d%% กรุณาชาร์จ", nn, (int)(doc["batt"] | 0));
   } else if (!strcmp(ev, "node_offline")) {
     char ls[6];
-    hhmm((time_t)(doc["last_seen"] | (long)ts), ls);
+    long lsEpoch = doc["last_seen"] | 0L;
+    if (lsEpoch <= 0) {
+      long est = (long)ts - (long)(NODE_TIMEOUT / 1000UL);
+      lsEpoch = est > 0 ? est : (long)ts;
+    }
+    hhmm((time_t)lsEpoch, ls);
     snprintf(out, outLen, "📡 กำไล%s ขาดการติดต่อตั้งแต่ %s", nn, ls);
   } else if (!strcmp(ev, "storage_warn")) {
     snprintf(out, outLen, "🌡️ ที่เก็บยาร้อน/ชื้นเกิน %.1f°C ความชื้น %.0f%%",

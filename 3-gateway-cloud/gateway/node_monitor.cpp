@@ -10,7 +10,6 @@ struct Node {
   uint8_t  id;            // 0 = ช่องว่าง
   NodeLink link;
   unsigned long lastSeenMs;
-  bool     lowBattSent;   // ส่ง low_battery ไปแล้ว รอแบตกลับมา ≥ LOW_BATT_PERCENT ก่อนส่งได้อีก
   bool     flagsKnown;    // ได้ STATUS แล้ว (หลังกล่องรีบูตยังไม่รู้จนได้ STATUS ถัดไป)
   uint8_t  flags;         // FLAG_* จาก STATUS ล่าสุด
   uint8_t  state;         // STATE_* = ชนิด packet ล่าสุด (node<n>_state)
@@ -40,7 +39,7 @@ static Node* findOrAdd(uint8_t id, NodeLink link, uint8_t state) {
   if (n) return n;
   for (int i = 0; i < MAX_NODES; i++) {
     if (nodes[i].id) continue;
-    nodes[i] = {id, link, millis(), false, false, 0, state};
+    nodes[i] = {id, link, millis(), false, 0, state};
     Serial.printf("[node] ลงทะเบียน node %u\n", id);
     publishNodeList();
     return &nodes[i];
@@ -56,12 +55,16 @@ static size_t fn;
 static void fBegin() { fbuf[0] = '{'; fbuf[1] = 0; fn = 1; }
 static void fAdd(uint8_t id, const char* name, const char* fmt, ...) {
   if (fn >= sizeof(fbuf) - 1) return;
-  fn += snprintf(fbuf + fn, sizeof(fbuf) - fn, "%s\"node%u_%s\":", fn > 1 ? "," : "", id, name);
+  int w = snprintf(fbuf + fn, sizeof(fbuf) - fn, "%s\"node%u_%s\":", fn > 1 ? "," : "", id, name);
+  if (w < 0) { fn = sizeof(fbuf); return; }
+  fn += (size_t)w;
   if (fn >= sizeof(fbuf) - 1) return;
   va_list ap;
   va_start(ap, fmt);
-  fn += vsnprintf(fbuf + fn, sizeof(fbuf) - fn, fmt, ap);
+  w = vsnprintf(fbuf + fn, sizeof(fbuf) - fn, fmt, ap);
   va_end(ap);
+  if (w < 0) { fn = sizeof(fbuf); return; }
+  fn += (size_t)w;
 }
 static bool fEnd() {
   if (fn >= sizeof(fbuf) - 2) return false;
@@ -113,6 +116,7 @@ void nodeMonitorBegin(QueueHandle_t alarmQueue) {
 void nodeOnPacket(uint8_t type, const uint8_t* data, int len, bool isDup) {
   if (len < (int)sizeof(PacketHeader)) return;
   const uint8_t id = ((const PacketHeader*)data)->node_id;
+  if (id == NODE_ID_BOX || id == NODE_ID_RESERVED) return;
   Node* n = findOrAdd(id, NODE_ONLINE, STATE_NORMAL);
   if (!n) return;
 
@@ -141,13 +145,6 @@ void nodeOnPacket(uint8_t type, const uint8_t* data, int len, bool isDup) {
       if (p->flags & FLAG_MAX30102_OK) addPulse(id, p->hr, p->spo2);
       if (p->flags & FLAG_MPU6050_OK) addImu(id, p->imu);
 
-      if (p->batt_pct < LOW_BATT_PERCENT && !n->lowBattSent) {
-        snprintf(d, sizeof(d), "{\"batt\":%u}", p->batt_pct);
-        sendEvent("low_battery", d, id);
-        n->lowBattSent = true;
-      } else if (p->batt_pct >= LOW_BATT_PERCENT) {
-        n->lowBattSent = false;
-      }
       break;
     }
     case PKT_FALL_CONFIRMED: {
@@ -188,11 +185,9 @@ void nodeOnPacket(uint8_t type, const uint8_t* data, int len, bool isDup) {
     }
     case PKT_POWER_OFF: {
       if (len < (int)sizeof(PowerOffPacket)) return;
-      const PowerOffPacket* p = (const PowerOffPacket*)data;
       n->state = STATE_POWER_OFF;
       n->link = NODE_POWER_OFF;  // จะไม่แจ้ง "ขาดการติดต่อ"
-      snprintf(d, sizeof(d), "{\"batt\":%u}", p->batt_pct);
-      sendEvent("node_power_off", d, id);
+      sendEvent("node_power_off", "{}", id);  // spec 2026-12-06: ไม่มีข้อมูลแบตแล้ว
       break;
     }
     default:
@@ -240,8 +235,7 @@ void nodeMonitorPrint() {
   for (int i = 0; i < MAX_NODES; i++) {
     const Node& n = nodes[i];
     if (!n.id) continue;
-    Serial.printf("  node %u: %s state=%u flags=%s0x%02X เห็นล่าสุด %lu วิที่แล้ว แบตต่ำแจ้งแล้ว=%d\n", n.id,
-                  names[n.link], n.state, n.flagsKnown ? "" : "?", n.flags, (millis() - n.lastSeenMs) / 1000,
-                  n.lowBattSent);
+    Serial.printf("  node %u: %s state=%u flags=%s0x%02X เห็นล่าสุด %lu วิที่แล้ว\n", n.id,
+                  names[n.link], n.state, n.flagsKnown ? "" : "?", n.flags, (millis() - n.lastSeenMs) / 1000);
   }
 }

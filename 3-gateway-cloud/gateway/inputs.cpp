@@ -2,6 +2,8 @@
 #include <Arduino.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
+#include <driver/gpio.h>
+#include <esp_timer.h>
 #include "config.h"
 
 struct PinEvent {   // btn_queue: ISR → box_task
@@ -20,12 +22,13 @@ static QueueHandle_t btnQueue;
 static Input btn, reed;
 static uint32_t pressStart = 0;
 static bool longReady = false;
+static bool btnBootIgnore = false;  // ปุ่มถูกกดค้างอยู่ตอนบูต ไม่นับครั้งนั้น
 static uint32_t lidOpenedAt = 0, lidClosedAt = 0;
 
 // ISR สั้นที่สุด: ห้าม delay / Serial / Wi-Fi แค่จดแล้วส่งเข้า queue
 static void IRAM_ATTR onPinChange(void* arg) {
   const uint8_t pin = (uint8_t)(uintptr_t)arg;
-  PinEvent e = {pin, (uint8_t)digitalRead(pin), (uint32_t)millis()};
+  PinEvent e = {pin, (uint8_t)gpio_get_level((gpio_num_t)pin), (uint32_t)(esp_timer_get_time() / 1000ULL)};
   BaseType_t woken = pdFALSE;
   xQueueSendFromISR(btnQueue, &e, &woken);
   if (woken) portYIELD_FROM_ISR();
@@ -51,6 +54,11 @@ static ButtonEvent apply(uint8_t pin, bool active, uint32_t ms) {
   if (active) {  // กดลง: เริ่มจับเวลา ยังไม่ตัดสิน
     pressStart = ms;
     longReady = false;
+    btnBootIgnore = false;
+    return BTN_NONE;
+  }
+  if (btnBootIgnore) {
+    btnBootIgnore = false;
     return BTN_NONE;
   }
   uint32_t held = ms - pressStart;  // ปล่อย: ตัดสินตอนนี้
@@ -62,9 +70,14 @@ void inputsBegin() {
   btnQueue = xQueueCreate(16, sizeof(PinEvent));
   pinMode(PIN_BUTTON, INPUT_PULLUP);
   pinMode(PIN_REED, REED_PIN_MODE);  // ห้ามปล่อยลอย ไม่งั้น interrupt รัวไม่หยุด
+  uint32_t now = millis();
   btn.active = toActive(PIN_BUTTON, digitalRead(PIN_BUTTON));
   reed.active = toActive(PIN_REED, digitalRead(PIN_REED));
-  lidClosedAt = lidOpenedAt = millis();
+  btn.lastAcceptMs = btn.lastEventMs = now;
+  reed.lastAcceptMs = reed.lastEventMs = now;
+  pressStart = now;
+  btnBootIgnore = btn.active;
+  lidClosedAt = lidOpenedAt = now;
   attachInterruptArg(PIN_BUTTON, onPinChange, (void*)(uintptr_t)PIN_BUTTON, CHANGE);
   attachInterruptArg(PIN_REED, onPinChange, (void*)(uintptr_t)PIN_REED, CHANGE);
 }
@@ -90,7 +103,7 @@ ButtonEvent inputsPoll() {
   }
 
   // กดค้างครบ 3 วิ (ยังไม่ปล่อย)
-  if (ev == BTN_NONE && btn.active && !longReady && now - pressStart >= BUTTON_LONG_MS) {
+  if (ev == BTN_NONE && btn.active && !btnBootIgnore && !longReady && now - pressStart >= BUTTON_LONG_MS) {
     longReady = true;
     ev = BTN_LONG_READY;
   }

@@ -2,17 +2,17 @@
 // ขาตาม test/hw_check_box (เทสกับบอร์ดจริงแล้ว) + servo กลอนฝา
 #pragma once
 
-// ---------- ขา GPIO (ESP32 DevKit) ----------
-#define PIN_REED     13   // mini reed switch (ฝากล่อง) ใช้ interrupt
-#define PIN_BUTTON   4    // ปุ่มกล่อง ต่อ GPIO4 กับ GND (กด = LOW) ใช้ interrupt + pull-up ภายใน
-#define PIN_BUZZER   17   // active buzzer (HIGH = ดัง)
-#define PIN_TRIG     5    // HC-SR04 Trig
-#define PIN_ECHO     18   // HC-SR04 Echo (ผ่าน voltage divider 5V → 3.3V)
-#define PIN_DHT      19   // DHT11
-#define PIN_LED_R    21   // RGB LED (HIGH = ติด)
-#define PIN_LED_G    22
-#define PIN_LED_B    23
-#define PIN_SERVO    14   // SG90 สายสัญญาณ (ส้ม), ไฟเลี้ยงจาก 5V (VIN) GND ร่วมกับบอร์ด
+// ---------- ขา GPIO (ESP32 DevKit 30 ขา) ----------
+#define PIN_REED     13   // Reed KY-021 (ฝากล่อง: S→D13, +→3V3, -→GND) ใช้ interrupt
+#define PIN_BUTTON   4    // ปุ่ม clear ต่อ GPIO4 กับ GND (กด = LOW) ใช้ interrupt + pull-up ภายใน
+#define PIN_BUZZER   32   // active buzzer (+ I/O→D32, VCC→3V3, -→GND, HIGH = ดัง)
+#define PIN_TRIG     22   // HC-SR04 Trig (ย้ายจาก D5)
+#define PIN_ECHO     21   // HC-SR04 Echo (ย้ายจาก D18, ผ่าน R 1kΩ / 2kΩ แบ่งไฟ 5V → 3.3V)
+#define PIN_DHT      27   // DHT11 (OUT→D27, +→3V3, -→GND)
+#define PIN_LED_R    26   // RGB LED Common Cathode (ขายาว→GND, R 220Ω ทุกสี, HIGH = ติด)
+#define PIN_LED_G    25
+#define PIN_LED_B    33
+#define PIN_SERVO    19   // SG90 สัญญาณ→D19, VCC→VIN (5V), GND ร่วมกับบอร์ด (ตัวเก็บประจุ 100nF คร่อม VIN–GND)
                           // ห้ามใช้ GPIO34–39 (input-only ส่ง PWM ไม่ได้) และ GPIO12 (strapping pin บูตไม่ขึ้น)
 
 // reed ต่อระหว่าง GPIO13 กับ GND + pull-up ภายใน: มีแม่เหล็ก (ฝาปิด) = LOW, ไม่มี (ฝาเปิด) = HIGH
@@ -64,8 +64,8 @@
 #define MAX_PILL_SLOTS       8                 // มื้อยาสูงสุดต่อวัน
 
 // ---------- กลอนฝา (servo SG90, state-diagram.md หัวข้อ 2.1) ----------
-#define SERVO_LOCK_DEG       0        // มุมตอนล็อก (ปรับตามกลไกจริง)
-#define SERVO_UNLOCK_DEG     90       // มุมตอนปลด
+#define SERVO_LOCK_DEG       10       // มุมตอนล็อก (ปรับตามกลไกจริง เลี่ยงชนขอบเฟืองที่ 0°)
+#define SERVO_UNLOCK_DEG     80       // มุมตอนปลด (ลดจาก 90° กันหมุนเกิน)
 #define SERVO_HOLD_MS        1000UL   // ส่ง PWM เท่านี้แล้วหยุด (servo ไม่ค้างแรงบิด, M7)
 #define LATCH_RELOCK_MS      5000UL   // ปลดฉุกเฉินแล้ว ฝาปิดต่อเนื่องเท่านี้ถึงล็อกกลับ
 

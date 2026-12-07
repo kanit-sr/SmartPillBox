@@ -13,6 +13,8 @@ static unsigned long lastSonar = 0;
 static float temp = NAN, hum = NAN;
 static unsigned long lastDht = 0;
 static unsigned long badSince = 0;  // 0 = ตอนนี้ไม่เกิน
+static uint8_t dhtFailCount = 0;    // กัน DHT11 อ่านพลาดครั้งเดียวรีเซ็ตเวลา 10 นาที
+static constexpr uint8_t DHT_MAX_FAILS = 15;  // อ่านไม่ได้ติดกัน 30 วิ → ล้างค่าเป็น NaN
 static bool forcedBad = false;
 
 void sensorsBegin() {
@@ -42,15 +44,24 @@ void sensorsLoop() {
 
   if (now - lastDht >= DHT_INTERVAL_MS) {
     lastDht = now;
-    temp = dht.readTemperature();
-    hum = dht.readHumidity();
-    // NaN เทียบ > แล้วได้ false เสมอ → อ่านไม่ได้ = ไม่นับว่าเกิน
-    bool bad = temp > STORAGE_TEMP_MAX || hum > STORAGE_HUM_MAX;
-    if (!bad) {
-      badSince = 0;
-      forcedBad = false;
-    } else if (badSince == 0) {
-      badSince = now ? now : 1;
+    float t = dht.readTemperature();
+    float h = dht.readHumidity();
+    if (isnan(t) && isnan(h)) {
+      if (dhtFailCount < DHT_MAX_FAILS) dhtFailCount++;
+      if (dhtFailCount >= DHT_MAX_FAILS) {
+        temp = NAN; hum = NAN; badSince = 0;
+      }
+    } else {
+      dhtFailCount = 0;
+      if (!isnan(t)) temp = t;
+      if (!isnan(h)) hum = h;
+      bool bad = temp > STORAGE_TEMP_MAX || hum > STORAGE_HUM_MAX;
+      if (!bad) {
+        badSince = 0;
+        forcedBad = false;
+      } else if (badSince == 0) {
+        badSince = now ? now : 1;
+      }
     }
   }
 }
