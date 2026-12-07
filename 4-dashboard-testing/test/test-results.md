@@ -1,8 +1,13 @@
 # ผลทดสอบ SmartPillBox
 
-ผล T01–T20 และ D01–D06 อ้างอิงจาก [แผนทดสอบ](test-plan.md) และโค้ดปัจจุบัน ค่าตัวอย่างทั้งหมดใช้ข้อมูล MOCK อุปกรณ์จริง, ESP-NOW, NETPIE, LINE และเบราว์เซอร์จริงมีสถานะ **NOT RUN** ในรอบนี้
+ขอบเขตรุ่น USB มี 19 เคสหลักที่ต้องทดสอบ โดยคง T07 เป็น **N/A — ยกเลิกการใช้แบตเตอรี่ ใช้ไฟ USB** ไม่รวมในตัวหารอัตราผ่านและไม่ถือเป็น PASS เคสอื่นยังต้องมีหลักฐานตามแผน
+
+
+ผล T01–T20 และ D01–D06 อ้างอิงจาก [แผนทดสอบ](test-plan.md) และโค้ดปัจจุบัน ค่าตัวอย่างทั้งหมดใช้ข้อมูล MOCK การทดสอบอุปกรณ์จริง, ESP-NOW, NETPIE, LINE และเบราว์เซอร์จริงที่ยังอยู่ในขอบเขตมีสถานะ **NOT RUN** ในรอบนี้ ส่วน T07 เป็น N/A
 
 ## ผลรันบนเครื่อง
+
+รอบเพิ่ม logger วันที่ 2026-12-07: Python 21/21 และ JavaScript 26/26 ผ่าน ตรวจ NETPIE MQTT จริง รับ `emergency_unlock` 1 รายการ และ Export JSON/JSONL ผ่าน HTTP ได้ ดู [รายละเอียดและขอบเขตผล](evidence/2026-12-07-logger/run.md) ผลนี้แยกจากตัวอย่าง MOCK และผลฮาร์ดแวร์รายเคสในตารางเดิม
 
 | ชุดตรวจ | ผล |
 |---|---|
@@ -34,9 +39,9 @@ python -B 4-dashboard-testing/tools/mock_box.py --preview
 | T04 | เตือนและรับยา | ตาราง 08:00, 12:00, 19:00 มื้อ 08:00 เตือนและปลดกลอน ตัวอย่าง ACK มี cmd bit0 แล้วกำไลสั่น 3 ครั้ง พบคนและเปิดฝา 2.2 วิ ณ 08:02 ได้ pill_taken ID 46, late_min=2 ฝาเปิด 1.9 วิหรือไม่มีคนให้ไม่เกิด event กลอนคงปลดจนหมดช่วงมื้อ | MOCK |
 | T05 | พลาดมื้อยา | เริ่ม 12:00 ไม่พบคน 10 นาที → pill_escalate ครบ 30 นาที → pill_missed ID 47, slot 12:00 พร้อมคิวแจ้ง LINE | MOCK |
 | T06 | เน็ตหลุดและระบายคิว | ป้อน 12 event mock โดยคง JSON เดิม เต็มคิวเมื่อเกิน 20 รายการและทิ้งเก่าสุด ตรวจ LINE ส่งช้าแยกจาก MQTT | รันบางส่วน คิว C++ ส่งคืน 12/12 ไม่มีการส่งซ้ำจากการ flush คิวว่าง |
-| T07 | แบตต่ำ | STATUS 20%, 19%, 18%, 21%, 19% → แจ้งเมื่อ 19% ครั้งแรกและหลังกลับถึงเกณฑ์แล้วลดลงอีก ตัวอย่าง ID 48, batt=19 | MOCK |
+| T07 | แบตต่ำ (ยกเลิกจากขอบเขต) | รุ่น USB ไม่มีระบบตรวจแบต; low_battery ใน fixture เป็น legacy สำหรับตรวจข้อมูลเท่านั้น | N/A — ใช้ไฟ USB |
 | T08 | กำไล offline | รับ packet ที่ t=0 แล้วเงียบเกิน 180 วิ ตัวอย่าง ID 49 มี last_seen=1763171210 และตั้ง node1_online=false เมื่อได้ STATUS ใหม่ให้กลับออนไลน์ | MOCK |
-| T09 | ปิดกำไล | ค้างปุ่ม 10 วิ ได้ node_power_off ID 50, batt=63 และเข้าสู่ deep sleep การรับ POWER_OFF แยกจากการหมดเวลา offline | MOCK |
+| T09 | ปิดกำไล | ค้างปุ่ม 10 วิ ได้ node_power_off พร้อม d={} ในรุ่น USB (fixture ID 50 มี batt=63 เป็นตัวอย่าง legacy) และเข้าสู่ deep sleep การรับ POWER_OFF แยกจากการหมดเวลา offline | MOCK |
 | T10 | ที่เก็บยาร้อนหรือชื้น | 33.5 °C และ RH 85% ต่อเนื่อง 10 นาที → storage_warn ID 51 และเข้าคิว LINE กลับที่ 29 °C และ RH 60% เพื่อเปิดให้เตือนครั้งถัดไป | MOCK |
 | T11 | เซนเซอร์เสีย | ให้ DHT อ่าน NaN, ultrasonic timeout และ MAX30102 ไม่มีสัญญาณ คาดว่า DHT ข้ามค่า, person=false และ pulse ให้ 0 ค่า Shadow เดิมอาจค้างเมื่อ field ถูกละไว้ | รันบางส่วน ตรวจ zero/missing และการ merge ใน Dashboard ผ่าน |
 | T12 | กล่อง reboot | สมมติคิว RAM มี 3 event และตาราง 08:00 ก่อนรีบูต หลังรีบูตคิวเหลือ 0 ตารางอ่านจาก Preferences ช่วง offline ยังต้องรอเวลาที่ใช้ได้ก่อนเตือนยา | MOCK |
@@ -49,17 +54,20 @@ python -B 4-dashboard-testing/tools/mock_box.py --preview
 | T19 | กลอนและปลดฉุกเฉิน | PWM ที่ GPIO14 ตั้งให้หยุดหลัง 1 วิ กดปุ่มค้าง 3 วิแล้วปล่อย → emergency_unlock ID 53, in_slot=false ฝาปิดต่อเนื่อง 5 วิจึงกลับตามสถานะมื้อ | MOCK |
 | T20 | หลาย node | box_nodes=[1,2,3] node1 มี HR 78, SpO₂ 97 ส่วน node2/3 ไม่มีค่าสุขภาพ alarm จาก 1 และ 2 → box_alarm_nodes=[1,2] เคลียร์ → [] คำสั่งสั่นต้องตรวจด้วยว่า node ใดได้รับ ACK | รันบางส่วน Dashboard แยกข้อมูลแต่ละ node ผ่าน |
 
-ตัวอย่าง payload ทั้ง 12 ชนิดมี id, ts, node และ d ใน [ชุดข้อมูลจำลอง](../dashboard/mock-data.json) ค่า timestamp ใน fixture ใช้ตรวจรูปแบบข้อมูล แต่ละ event เป็นตัวอย่างอิสระ กฎ LINE ในโค้ดมี 8 ชนิด ได้แก่ fall_confirmed, sos, pill_missed, fall_acknowledged, low_battery, node_offline, storage_warn และ fall_unanswered
+ตัวอย่าง payload ทั้ง 12 ชนิดมี id, ts, node และ d ใน [ชุดข้อมูลจำลอง](../dashboard/mock-data.json) ค่า timestamp ใน fixture ใช้ตรวจรูปแบบข้อมูล แต่ละ event เป็นตัวอย่างอิสระ กฎ LINE ในโค้ดรุ่น USB มี 7 ชนิด ได้แก่ fall_confirmed, sos, pill_missed, fall_acknowledged, node_offline, storage_warn และ fall_unanswered
+
+fixture และ checker คงรองรับข้อมูล legacy รวม low_battery แต่ gateway รุ่น USB ไม่สร้าง event นี้ การทดสอบ hardware T06 จึงครอบคลุม 11 ชนิดที่ยังใช้งานจริง ข้อมูลแบต legacy ใน D01 เป็นเพียงผลตรวจซอฟต์แวร์เดิม ไม่ใช่งาน hardware ที่ต้องทำเพิ่ม
+
 
 ## D01–D06
 
 | ID | อินพุตและผลตัวอย่าง MOCK | ผลตรวจบนเครื่อง |
 |---|---|---|
-| D01 | HR/SpO₂=0 → ไม่มีค่าให้อ่าน แบต legacy=0 → 0% node2/3 ไม่ยืมค่าสุขภาพของ node1 | PASS ใน JavaScript mock |
+| D01 | HR/SpO₂=0 → ไม่มีค่าให้อ่าน แบต legacy=0 → 0% node2/3 ไม่ยืมค่าสุขภาพของ node1 | PASS |
 | D02 | gateway ขาดการติดต่อขณะที่ Shadow เดิมมี node1_online=true → ค่า cache แสดงเป็นข้อมูลค้าง | PASS ใน JavaScript mock |
 | D03 | box_alarm_nodes=[1] ส่ง clear แล้วอ่าน Shadow กลับเป็น [] และ box_state=idle | PASS สำหรับ UI/REST mock การหยุด buzzer และ LINE มีสถานะ NOT RUN |
 | D04 | เขียน [08:00,12:00] อ่านกลับตรง ล้างด้วย [] และปฏิเสธ 9 มื้อโดยไม่เขียน Cloud | PASS สำหรับ validation/REST mock การใช้ตารางกับ gateway มีสถานะ NOT RUN |
-| D05 | ตัวอย่าง query Feed 10 fields ช่วง 08:00–08:10 ที่ interval 60 วิ ให้ 10 จุดต่อ field เมื่อใช้ขอบเขตต้นรวมปลายไม่รวม โค้ดเว็บเก็บ last_event ที่สังเกตใน session | MOCK สำหรับ Feed และประวัติถาวร |
-| D06 | สมมติ viewport มือถือ 390×844 px ตรวจข้อความแจ้งเตือนและกด export JSON เป้าหมายเดิมรวม import configuration เว็บมี export เหตุที่สังเกตใน session | MOCK สำหรับมือถือและ feedback ส่วน import configuration ยังไม่พบในเว็บ |
+| D05 | ตัวอย่างวิธีตรวจ: เปิด NETPIE Feed เลือกช่วงย้อนหลัง 08:00–08:10 และ field node1_gyro_x ตรวจว่ากราฟหรือตารางแสดงข้อมูลในช่วงที่เลือกได้ บันทึกช่วงเวลา ชื่อ field และภาพหลักฐาน | MOCK สำหรับตัวอย่างขั้นตอน; รอกรอกผลจริงและแนบภาพหลักฐาน |
+| D06 | ตัวอย่างวิธีตรวจ: เปิดเว็บบนคอมและจำลองจอมือถือ 390×844 px ลองเมนู สลับกำไล เปิด–ปิดหน้าต่างแก้ตาราง ตรวจปุ่มไม่ถูกบัง และ Export JSON จาก /mock แล้วเปิดอ่านไฟล์ที่มี source=demo | MOCK สำหรับตัวอย่างขั้นตอน; รอกรอกผลจริงพร้อมภาพและไฟล์ Export โดยระบุโหมดข้อมูลที่ใช้ |
 
 ดู [ตัวอย่างตัวชี้วัด](metrics.md) และ [รอบภาคสนามจำลอง](field-test.md) สำหรับการคำนวณจากชุดตัวเลข MOCK

@@ -1,0 +1,3 @@
+DATA CHECK OK: shadows=1, event_messages=12, unique_events=12, duplicates=0
+Missing events were not checked: no independent expected-event list supplied.
+This checks data only; it does not establish a firmware or hardware PASS.

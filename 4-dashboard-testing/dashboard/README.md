@@ -38,11 +38,11 @@ node_state อาจกลับ 0 เมื่อรับ STATUS รอบใ�
 
 ## Feed และเหตุการณ์
 
-schema ใน repo ตั้ง store ให้ IMU 6 แกนของ node1, node1_state, node1_conf, node2_state, node3_state รวม 10 field ตรวจการตั้งค่าบน NETPIE จริงก่อนรัน D05 และเก็บ response พร้อมช่วงเวลาที่ query การยกเลิกล้มเป็นข้อมูลการตอบสนองของผู้ใช้ การวัด accuracy ต้องมี ground truth อิสระด้วย
+schema ใน repo ตั้ง store ให้ IMU 6 แกนของ node1, node1_state, node1_conf, node2_state, node3_state รวม 10 field สำหรับ D05 ให้เลือกอย่างน้อย 1 field ที่มีข้อมูลใน NETPIE Feed แล้วเปิดดูกราฟหรือตารางในช่วงย้อนหลังที่เลือก บันทึกช่วงเวลา ชื่อ field และภาพหลักฐาน การยกเลิกล้มเป็นข้อมูลการตอบสนองของผู้ใช้ การวัด accuracy ต้องมี ground truth อิสระด้วย
 
 เว็บ HTML วาดกราฟค่าชีพจรที่อ่านพบระหว่างเปิดหน้า ความถี่การ poll มีผลต่อจุดที่สังเกตได้ ส่วนการอ่าน Feed ย้อนหลังให้ทดสอบใน NETPIE Console/API ตาม configuration จริง
 
-event 12 ชนิดส่งทาง `@msg/spb/event` พร้อม `ev/ts/id/node/d` เก็บ MQTT JSONL ตาม [evidence](../test/evidence/README.md) เว็บ REST ปัจจุบันยังไม่ได้ subscribe topic นี้ รายการบนเว็บรองรับ DEMO และข้อมูล last_event จากรุ่นเก่า ผล event history ถาวรยังต้องมีที่เก็บและทดสอบเพิ่มเติม อัตรากินยาตรงเวลาใช้ event ครบทุกมื้อพร้อมตารางที่มีผลในวันนั้น
+event 12 ชนิดส่งทาง `@msg/spb/event` พร้อม `ev/ts/id/node/d` เซิร์ฟเวอร์เว็บมี MQTT logger ใช้ Device แยกและบันทึก SQLite ในเครื่องตาม [วิธีตั้งค่า](web/README.md#บันทึกเหตุการณ์จริง) หน้าเว็บแสดงประวัติที่บันทึกและ Export JSON ทั้งหมดได้ ส่วน JSONL สำหรับ checker ดู [evidence](../test/evidence/README.md) ข้อมูลระหว่างปิด logger/ขาดการเชื่อมต่ออาจตกหล่น อัตรากินยาตรงเวลาต้องใช้ event ครบทุกมื้อพร้อมตารางที่มีผลในวันนั้น
 
 ## กรณีทดสอบ dashboard
 
@@ -52,7 +52,7 @@ event 12 ชนิดส่งทาง `@msg/spb/event` พร้อม `ev/ts/
 | D02 | ตัด browser/gateway/node ทีละส่วน ตรวจ unknown, offline, power_off; timeout node 180 วินาทีอยู่ฝั่ง gateway | NOT RUN |
 | D03 | สร้าง alarm หลาย node ส่ง clear อ่าน box_alarm_nodes กลับและเทียบ MQTT event พร้อมไฟ/เสียงจริง | NOT RUN |
 | D04 | บันทึก 0, 1, 8 มื้อ ปฏิเสธ 9 มื้อ/เวลาเสีย/ซ้ำ อ่านกลับ รีบูต gateway และตรวจมื้อจริง | NOT RUN |
-| D05 | ดึง Feed 10 field ที่ตั้งใน schema เปิดหน้าใหม่แล้วยัง query ได้ เทียบกับ raw log; บันทึก event history ที่ยังไม่มีเป็นข้อจำกัด | NOT RUN |
-| D06 | ตรวจจอคอม/มือถือ dialog feedback, export JSON, navigation; Export/Import configuration ใช้กับ NETPIE Console ตามฟีเจอร์ที่มี | NOT RUN |
+| D05 | เปิด NETPIE Feed เลือกช่วงเวลาย้อนหลังและอย่างน้อย 1 field; ผ่านเมื่อกราฟหรือตารางแสดงข้อมูลในช่วงที่เลือกได้ เก็บภาพพร้อมช่วงเวลาและชื่อ field | NOT RUN |
+| D06 | ตรวจเว็บบนคอมและจอมือถือหรือจำลอง 390×844 px: เมนู สลับกำไล เปิด–ปิดหน้าต่างแก้ตาราง ปุ่มไม่ถูกบัง และ Export JSON เปิดอ่านได้ ระบุโหมด NETPIE/MOCK; configuration ใน NETPIE Console ตรวจเพิ่มเติมแยกหากใช้ในงานส่ง | NOT RUN |
 
 บันทึกผลและหลักฐานใน [test-results.md](../test/test-results.md) โดยระบุ HTML หรือ NETPIE Console ทุกครั้ง

@@ -4,12 +4,14 @@ All NETPIE calls are mocked; these are NOT device or cloud integration tests.
 import http.client
 import importlib.util
 import json
+import sys
 from pathlib import Path
 import threading
 import tempfile
 import unittest
 from unittest.mock import patch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 spec = importlib.util.spec_from_file_location("dashboard_server", Path(__file__).resolve().parents[1] / "server.py")
 server = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(server)
@@ -44,6 +46,9 @@ class ServerTests(unittest.TestCase):
 
     def setUp(self):
         server.SESSIONS.clear()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.httpd.event_store = server.EventStore(Path(folder.name) / 'events.sqlite3')
         self.mock = patch.object(server, "netpie", side_effect=lambda creds, path, *args, **kwargs: {"data": {"node1_hr": 80}} if path == "/shadow/data" else {"status": 1})
         self.netpie = self.mock.start()
         self.addCleanup(self.mock.stop)
@@ -88,6 +93,36 @@ class ServerTests(unittest.TestCase):
 
     def test_snapshot_requires_session(self):
         self.assertEqual(self.request("GET", "/api/snapshot")[0], 401)
+        self.netpie.assert_not_called()
+
+    def test_events_require_session_and_do_not_expose_database(self):
+        for path in ('/api/events', '/api/events/export', '/api/events/export.jsonl'):
+            self.assertEqual(self.request('GET', path)[0], 401)
+        for path in ('/data/events.sqlite3', '/.env', '/event_log.py'):
+            self.assertEqual(self.request('GET', path)[0], 404)
+        self.netpie.assert_not_called()
+
+    def test_history_and_exports_are_local_and_isolated_by_session_device(self):
+        event = {'ev': 'sos', 'id': 1, 'ts': 1796600000, 'node': 1, 'd': {}}
+        self.httpd.event_store.add('test-client', json.dumps(event), received_at=1000)
+        self.httpd.event_store.add('other-client', json.dumps({**event, 'id': 2}))
+        cookie = self.connect()
+        self.netpie.reset_mock()
+        self.netpie.side_effect = server.APIError('cloud offline')
+        status, _, raw = self.request('GET', '/api/events', cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(raw)['total'], 1)
+        status, _, raw = self.request('GET', '/api/events/export', cookie=cookie)
+        self.assertEqual(status, 200)
+        result = json.loads(raw)
+        self.assertEqual(result['source'], 'live')
+        self.assertEqual([e['id'] for e in result['events']], [1])
+        status, headers, raw = self.request('GET', '/api/events/export.jsonl', cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertIn('application/x-ndjson', headers['Content-Type'])
+        row = json.loads(raw)
+        self.assertEqual(row['payload'], event)
+        self.assertEqual(row['received_at'], '1970-01-01T00:00:01.000+00:00')
         self.netpie.assert_not_called()
 
     def test_reject_foreign_origin_and_dns_rebinding_host(self):

@@ -33,6 +33,10 @@ checker รับเฉพาะ `@msg/spb/event` และ `@shadow/data/update
 
 ## Event ที่คาดว่าจะส่งย้อนหลัง
 
+ตัวบันทึกใน Dashboard เก็บเหตุจริงที่รับได้ลง `dashboard/web/data/events.sqlite3` และส่งออกจากปุ่ม Export JSON ได้ เมื่อเชื่อมเว็บแล้ว เปิด `/api/events/export.jsonl` เพื่อรับ JSONL ที่จัดรูปแบบเป็น `received_at/topic/payload` ตามด้านบน รายการเรียงตามลำดับรับ ไม่มี Shadow update และตัดข้อความ payload ซ้ำแล้ว จึง **ห้ามใช้ไฟล์นี้วัดจำนวน MQTT delivery ซ้ำ** ให้ใช้ raw traffic log แยกสำหรับการตรวจนั้น เก็บ JSON export ที่มี `recorder_history` คู่กันเพื่อตรวจช่วงขาดการเชื่อมต่อ
+
+Export รวมหลายรอบได้ แต่ checker ต้องใช้หนึ่ง gateway/boot ต่อไฟล์ ให้แยกตามเวลาเริ่ม–จบที่จดจากต้นทางก่อนตรวจ และเก็บไฟล์รวมต้นฉบับไว้ด้วย การทดสอบ recorder แบบ offline ใช้ฐานข้อมูลชั่วคราว ไม่ปะปนกับประวัติจริง
+
 `queued-events.json` ใช้ JSON array ของ `ev/ts/id/node/d` ที่ gateway บันทึกก่อนส่ง จาก serial/debug queue export ที่คงต้นฉบับไว้ ตัวอย่างรูปแบบ:
 
 ```json
@@ -46,7 +50,7 @@ checker รับเฉพาะ `@msg/spb/event` และ `@shadow/data/update
 - Latency: sample ID, จุดเริ่ม/สิ้นสุด, เวลา/หน่วย, วิธี sync และ error ของนาฬิกา
 - Packet delivery: source MAC, boot/session, seq, type, เวลา TX/RX, จำนวน retry และ channel
 - AI: sample/session ID, ground truth, prediction, model version; แยกข้อมูลฝึก/ทดสอบ
-- Power: mode, กระแส/แรงดัน, เครื่องมือ, sampling interval, เวลาเริ่ม/จบและความจุแบต
+- Power: mode, กระแส/แรงดัน, เครื่องมือ, sampling interval, เวลาเริ่ม/จบและแหล่งจ่าย USB (ความจุ/อายุแบตเป็น N/A)
 - Field test: start/end, sample interval, outage/unknown interval, recovery และผู้บันทึก
 
 เก็บเฉพาะข้อมูลที่ใช้ตรวจงาน หลีกเลี่ยง token, secret, Wi-Fi password และข้อมูลผู้ทดลองที่ระบุตัวตนใน repo ตามข้อกำหนดการส่งงาน

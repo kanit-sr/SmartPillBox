@@ -17,10 +17,10 @@
 | ไฟล์โค้ดที่เกี่ยวข้อง (เทียบจาก root repo) | สิ่งที่ต้องพิสูจน์ | Test ID |
 |---|---|---|
 | `2-sensor-node/sensor_node/fall_detector.*`, `button.*`, `motor.*` | นับถอยหลัง ยกเลิก SOS ปิดเครื่อง และการสั่น | T01–T03, T09, T17 |
-| `2-sensor-node/sensor_node/imu.*`, `pulse.*`, `battery.*` | อ่าน sensor, ค่าอ่านไม่ได้, แบต | T07, T11 และ metrics AI/แบต |
+| `2-sensor-node/sensor_node/imu.*`, `pulse.*` | อ่าน sensor และค่าอ่านไม่ได้ | T11 และ metrics AI; T07 เป็น N/A สำหรับรุ่น USB |
 | `3-gateway-cloud/gateway/pill_schedule.*`, `sensors.*` | หลายมื้อ เงื่อนไขพบคน/เปิดฝา และเวลา 10/30 นาที | T04–T05, T10–T12, T15–T17 |
 | `3-gateway-cloud/gateway/fall_alarm.*`, `indicator.*`, `inputs.*`, `latch.*` | alarm/เคลียร์, mute ยา, ลำดับความสำคัญ | T01, T03, T12, T16–T17 |
-| `3-gateway-cloud/gateway/node_monitor.*` | last_seen ทุก packet, offline, power-off, เตือนแบตครั้งเดียว | T07–T09, T14 |
+| `3-gateway-cloud/gateway/node_monitor.*` | last_seen ทุก packet, offline, power-off | T08–T09, T14 |
 | `3-gateway-cloud/gateway/netpie.*`, `line_notify.*` | Shadow, event, schedule, คำสั่ง, LINE และ reconnect | T01–T15, T18 |
 | `libraries/protocol/`, `libraries/espnow_link/` | format, ACK/seq, retry, channel recovery | T01–T03, T06, T09, T14, T17 |
 | `libraries/store_forward/` | คิวระหว่าง cloud ขาด, ส่งซ้ำและคงเวลาจริง | T06, T12–T14 |
@@ -51,7 +51,7 @@ Exit code: `0` = รูปแบบข้อมูลและเงื่อน
 ## 4. สิ่งที่ checker ตรวจและข้อจำกัด
 
 - Shadow: ชื่อ field, ชนิดข้อมูล, HH:MM, ช่วงเปอร์เซ็นต์, box_state; mock ต้องมีครบ ส่วน log ยอมให้ partial update
-- Event: `ev/ts/id/node/d` และ field ของ event ครบทั้ง 12 ชนิด; ตรวจ boolean ที่ผิดมาในช่องตัวเลข, JSON เสีย, key ซ้ำ และค่าที่ไม่ใช่ตัวเลข finite
+- Event: `ev/ts/id/node/d` และ field ของ event ครบทั้ง 12 ชนิดใน fixture (รวม low_battery legacy; hardware รุ่น USB ใช้ 11 ชนิด); ตรวจ boolean ที่ผิดมาในช่องตัวเลข, JSON เสีย, key ซ้ำ และค่าที่ไม่ใช่ตัวเลข finite
 - Retry: ID เดิมและ payload เดิมนับ duplicate แยก; ID เดิมแต่ `ev/ts/node/d` เปลี่ยนถือว่าขัดแย้ง ยอมให้ backlog มาถึงไม่เรียงตามเวลา
 - การส่งครบ: ตรวจได้เฉพาะเมื่อส่ง `--expected-events`; log ปลายทางลำพังพิสูจน์ว่าไม่มีเหตุหายไม่ได้
 - ใช้ log ของหนึ่ง gateway หนึ่ง boot/session ต่อไฟล์ ถ้า ID reset/wrap ให้แยกไฟล์และเก็บจุดเชื่อม session ก่อนวิเคราะห์ต่อ protocol v2 มี node_id และ event ใช้ node โดย event ID นับร่วมทั้ง gateway
