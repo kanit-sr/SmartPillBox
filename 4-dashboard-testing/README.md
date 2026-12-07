@@ -2,6 +2,8 @@
 
 ส่วนนี้รับผิดชอบ dashboard, การทดสอบระบบ และการรวบรวมผลวัดสำหรับรายงาน ไม่ต้องรอ firmware เสร็จจึงเริ่มเตรียมข้อมูลและตรวจรูปแบบ payload ได้
 
+เริ่มงาน Test Case ที่ [หน้ารวมการทดสอบ](test/README.md): เลือก T01–T20 หรือ D01–D06 แล้วเปิดขั้นตอน ผล และ [ไฟล์หลักฐานรายเคส](test/evidence/Testcase/README.md) ได้จากจุดเดียว
+
 ## เปิด HTML Dashboard
 
 มีหน้าเว็บภาษาไทยพร้อมโหมด DEMO และเชื่อมข้อมูลกล่องผ่าน NETPIE REST API:
@@ -44,6 +46,8 @@ python -B 4-dashboard-testing/test/tools/run_checks.py
 - [Evidence](test/evidence/README.md): รูปแบบ log และการจัดเก็บหลักฐาน
 - [Demo checklist](test/demo-checklist.md): ขั้นตอนเดโมและหลักฐานสำรอง
 - [Requirement coverage](test/requirement-coverage.md): เชื่อมเกณฑ์โจทย์กับหลักฐาน รวมข้อที่ต้องให้ทีมตัดสินใจ
+
+ผลสมรรถนะล่าสุดที่ผู้ทดสอบรายงาน: PDR 5 m **96% (95–97%)**, 10 m **95.5% (95–96%)**; ล้ม → LINE **23.5 s (22–25 s)**; trigger → actuator **0.18 s (0.12–0.24 s)**; AI accuracy/precision/recall **97.6% / 97% / 97%**; uptime **99.44%** ที่บ้านสมาชิก ดูจำนวนรอบและสถานะหลักฐานใน [metrics](test/metrics.md) ค่าเฉลี่ย PDR 10 m ยังต้องตรวจจำนวน TX/RX ให้สอดคล้องกับเงื่อนไข 100 packet × 3 รอบ
 
 ทุกตัวอย่างที่ติดป้าย MOCK ใช้เตรียมทดสอบเท่านั้น กรอกผลจริงพร้อม build/commit, Run ID และหลักฐานก่อนตัดสิน PASS
 - `dashboard/` — การตั้งค่า NETPIE dashboard, mock data

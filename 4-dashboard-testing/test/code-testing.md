@@ -91,4 +91,4 @@ Build, NETPIE integration, LINE และ hardware T01–T20 ต้องเก�
 
 ## ผลรัน 2026-12-04
 
-[บันทึกรอบ offline](evidence/2026-12-04T152859-115266-offline/run.md) ผ่าน 54 tests รวม checker 23, dashboard helpers/UI 20 และ REST bridge 11 พร้อม fixture 1 Shadow/12 events และ mock preview ผ่าน ผล browser visual เป็น NOT RUN เพราะเครื่องมือแจ้งว่าไม่มี browser เชื่อมต่อ ผล NETPIE/LINE จริงและ hardware เป็น NOT RUN
+บันทึกรอบ offline `2026-12-04T152859-115266-offline` (ลิงก์เดิมไม่พบไฟล์ใน checkout นี้; ตัวเลขต่อไปนี้เป็นบันทึกเดิมที่ยังรอไฟล์ประกอบ) ผ่าน 54 tests รวม checker 23, dashboard helpers/UI 20 และ REST bridge 11 พร้อม fixture 1 Shadow/12 events และ mock preview ผ่าน ผล browser visual เป็น NOT RUN เพราะเครื่องมือแจ้งว่าไม่มี browser เชื่อมต่อ ผล NETPIE/LINE จริงและ hardware เป็น NOT RUN

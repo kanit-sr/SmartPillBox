@@ -1,5 +1,9 @@
 # การจัดเก็บหลักฐาน
 
+[ดัชนีหลักฐาน T01–T20 และ D01–D06](Testcase/README.md) · [ผลทดสอบ](../test-results.md) · [หน้ารวม Test Case](../README.md)
+
+หลักฐานรายเคสอยู่ใน `Testcase/Txx/` และ Dashboard อยู่ใน `Testcase/T18/Dxx/` รอบใหม่ใช้โฟลเดอร์ Run ID ใต้เคสนั้น ส่วนผล automated runner ยังคงโฟลเดอร์ `<Run-ID>/` ตามรูปแบบด้านล่าง รูปใน `Dashboard/` เป็นตำแหน่งเดิมที่เก็บไว้; ใช้ดัชนี Testcase สำหรับลิงก์งานปัจจุบัน
+
 สร้างโฟลเดอร์ต่อรอบ เช่น `2026-11-21-bench-01/` และคัดลอก [RUN_TEMPLATE.md](RUN_TEMPLATE.md) ไปเป็น `run.md` ภายใน เก็บ build/commit และสิ่งที่จำลองก่อนเริ่ม
 
 ```text
