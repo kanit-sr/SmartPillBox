@@ -13,13 +13,13 @@
 #include "espnow_link.h"
 #include "secrets.h"
 
-#define PIN_REED    4
-#define PIN_BUZZER  17  // TX2
-#define PIN_TRIG    5
-#define PIN_ECHO    18
-#define PIN_DHT     19
-#define PIN_LED_R   21
-#define PIN_LED_G   22
+#define PIN_REED    13
+#define PIN_BUZZER  32
+#define PIN_TRIG    22
+#define PIN_ECHO    21
+#define PIN_DHT     27
+#define PIN_LED_R   26
+#define PIN_LED_G   25
 #define PERSON_CM   50  // ใกล้กว่านี้ = มีคนหน้ากล่อง
 
 DHT dht(PIN_DHT, DHT11);

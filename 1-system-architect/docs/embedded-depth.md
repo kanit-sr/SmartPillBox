@@ -104,14 +104,14 @@
 **เกณฑ์**: เชื่อม cloud แบบเข้ารหัสและยืนยันตัวตน (เช่น MQTT over TLS + credentials) และไม่มี secret ใน repo
 
 **ของเรา**
-- MQTT ต่อ `mqtt.netpie.io` **port 1884 (mqtts)** ด้วย `WiFiClientSecure` แทน 1883 (เอกสาร NETPIE: "1883 (mqtt), 1884 (mqtts)")
+- MQTT ต่อ `mqtt.netpie.io` **port 8883 (mqtts)** ด้วย `WiFiClientSecure` แทน 1883 (เทสจริงแล้ว 1884 time out แต่ 8883 ใช้งานได้)
   - ยืนยันตัวตน: Client ID + Token ของ device (Username = Token)
   - ตรวจ certificate ของ server ด้วย root CA (`setCACert`) เอกสาร NETPIE ไม่ได้ให้ CA ต้องดึงเองจาก server แล้วใส่ใน `secrets.h` / `config.h` ถ้าทำไม่ทันใช้ `setInsecure()` ได้ (ยังเข้ารหัส แต่ไม่ตรวจว่า server จริง อธิบายได้ว่าเป็นข้อจำกัด อาจได้ 1 คะแนน)
 - LINE: HTTPS (`api.line.me`) + Channel access token อยู่แล้ว
 - secret อยู่ใน `secrets.h` ซึ่งอยู่ใน `.gitignore` (`**/secrets.h`) มีแค่ `secrets.example.h` ใน git
   - เช็คแล้ว (2026-12-04): `git log --all` ไม่เคยมี `secrets.h` และไม่เจอ token / password จริงในประวัติ
 
-**เดโม**: ชี้ให้ดูว่าต่อ port 1884 + `WiFiClientSecure`, เปิด `.gitignore` และ `secrets.example.h`
+**เดโม**: ชี้ให้ดูว่าต่อ port 8883 + `WiFiClientSecure`, เปิด `.gitignore` และ `secrets.example.h`
 
 **ควรตอบได้**: TLS ป้องกันอะไร (ดักฟัง / ปลอม server), Token ใช้ทำอะไร, ทำไมไม่ commit `secrets.h`, `setInsecure` ต่างจาก `setCACert` ยังไง, ลิงก์ ESP-NOW ระหว่างกำไลกับกล่องไม่เข้ารหัส (เกณฑ์บอกว่าไม่บังคับ)
 

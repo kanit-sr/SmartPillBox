@@ -6,8 +6,8 @@
 
 1. สร้าง Project `SmartPillBox`
 2. สร้าง **Device `pillbox` ตัวเดียว** = กล่องยา (gateway) กำไลและ node จำลองไม่ต้องมี device เพราะมาทาง ESP-NOW
-   - กล่องต่อ `mqtt.netpie.io` **port 1884 (mqtts = MQTT over TLS)** ด้วย `WiFiClientSecure` (E5), Client ID = ClientID ของ device, Username = Token, Password ไม่ต้องใส่ (เอกสาร NETPIE: "1883 (mqtt), 1884 (mqtts)") port 1883 ใช้ตอนดีบักเท่านั้น
-   - เอกสาร NETPIE ไม่ได้ให้ root CA: ดึง certificate chain จาก `mqtt.netpie.io:1884` เองแล้วใส่ `setCACert()` ถ้ายังไม่ได้ใช้ `setInsecure()` ชั่วคราว (เข้ารหัสแต่ไม่ตรวจ server) Token / CA อยู่ใน `secrets.h` ที่ไม่ขึ้น git
+   - กล่องต่อ `mqtt.netpie.io` **port 8883 (mqtts = MQTT over TLS)** ด้วย `WiFiClientSecure` (E5), Client ID = ClientID ของ device, Username = Token, Password = Secret (เทสจริงแล้ว port 1884 time out แต่ 8883 ใช้งานได้) port 1883 ใช้ตอนดีบักเท่านั้น
+   - เอกสาร NETPIE ไม่ได้ให้ root CA: ดึง certificate chain จาก `mqtt.netpie.io:8883` เองแล้วใส่ `setCACert()` ถ้ายังไม่ได้ใช้ `setInsecure()` ชั่วคราว (เข้ารหัสแต่ไม่ตรวจ server) Token / CA อยู่ใน `secrets.h` ที่ไม่ขึ้น git
    - dashboard **ใช้ device เดียวกันนี้** (Dashboard > Setting > Add device แล้วเลือก `pillbox`) dashboard ต่อผ่าน agent ของ NETPIE เอง ไม่ได้ใช้ Client ID ของกล่อง ส่วนสิทธิ์ให้ติ๊ก Subscribe/Publish Message, Read/Write Shadow, Read Feed
 3. สร้าง **Device Group** แล้วใส่ `pillbox` (`@msg` ใช้ได้เฉพาะ device ที่อยู่ใน group)
 4. วาง Data Schema จาก [netpie-device-schema.json](netpie-device-schema.json)
@@ -145,6 +145,7 @@ topic: `@msg/spb/event` ทุก event ใช้รูปแบบเดีย�
 | pill_missed | `slot` |
 | fall_confirmed | `hr`, `spo2`, `conf` |
 | fall_cancelled | `conf` |
+| fall_unanswered | `after_s` (alarm ล้ม/SOS ค้างครบ 10 นาที, `node` = node แรกที่เกิดเหตุ) |
 | fall_acknowledged | `by` ("button" / "dashboard"), `after_s` (`node` = node ที่เกิดเหตุ) |
 | sos | `hr`, `spo2` |
 | node_offline | `last_seen` |

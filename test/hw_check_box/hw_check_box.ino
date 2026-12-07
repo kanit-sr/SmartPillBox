@@ -2,15 +2,15 @@
 // พิมพ์ค่าเซนเซอร์ทุก 1 วิ / คำสั่งใน Serial: r g b = สลับไฟ LED, z = buzzer 200ms
 #include <DHT.h>
 
-#define PIN_REED    13  // reed ↔ GND, pull-up ภายใน (ฝาปิด = 0, ฝาเปิด = 1)
+#define PIN_REED    13  // Reed KY-021: S→D13, +→3V3, -→GND (ฝาปิด = 0, ฝาเปิด = 1)
 #define PIN_BUTTON  4   // ปุ่ม ↔ GND, pull-up ภายใน
-#define PIN_BUZZER  17  // TX2
-#define PIN_TRIG    5
-#define PIN_ECHO    18
-#define PIN_DHT     19
-#define PIN_LED_R   21
-#define PIN_LED_G   22
-#define PIN_LED_B   23
+#define PIN_BUZZER  32
+#define PIN_TRIG    22
+#define PIN_ECHO    21
+#define PIN_DHT     27
+#define PIN_LED_R   26
+#define PIN_LED_G   25
+#define PIN_LED_B   33
 
 DHT dht(PIN_DHT, DHT11);
 bool ledR = false, ledG = false, ledB = false;
